@@ -50,6 +50,12 @@ jobs:
       - name: Assemble the on-device engine
         run: scripts/build-engine.sh
 
+      - name: Prepare the interface for iOS 15 WebKit
+        run: |
+          tools="$RUNNER_TEMP/fish-pocket-web-tools"
+          npm install --prefix "$tools" --no-save --no-audit --no-fund --ignore-scripts esbuild@0.25.12
+          node scripts/prepare-ios15-web.mjs "$tools/node_modules/esbuild/lib/main.js"
+
       - name: Generate Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
