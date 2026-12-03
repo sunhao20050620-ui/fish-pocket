@@ -486,6 +486,46 @@ targets:
     templates: [Watch]
     settings:
       groups: [GlobalEdition]
+  # Older devices use the bundled DSH web interface with the same local engine.
+  DshIOS15:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    scheme: {}
+    sources:
+      - path: DshIOS15
+      - path: DshIOS/EnginePaths.swift
+      - path: DshIOS/Assets.xcassets
+      - path: build/nodejs-project
+        type: folder
+        buildPhase: resources
+      - path: ../native/root/binding.c
+      - path: ../native/image
+    dependencies:
+      - target: DshRoot
+      - framework: ../vendor/nodejs-mobile/rooted/NodeMobile.xcframework
+        embed: true
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: WebKit.framework
+    info:
+      path: DshIOS15/Info.plist
+      properties:
+        CFBundleDisplayName: Fish Pocket
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../vendor/nodejs-mobile/ios/include/node"]
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "DSH_IMAGE_LINKED=1"]
   # The engine's filesystem view (native/root): libc's path functions, and libSystem re-exported.
   DshRoot:
     type: framework
