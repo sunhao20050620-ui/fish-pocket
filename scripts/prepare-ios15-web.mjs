@@ -50,6 +50,15 @@ const polyfills = await esbuild.build({
           },
         });
       }
+      if (!AbortSignal.prototype.throwIfAborted) {
+        Object.defineProperty(AbortSignal.prototype, 'throwIfAborted', {
+          configurable: true,
+          writable: true,
+          value() {
+            if (this.aborted) throw this.reason;
+          },
+        });
+      }
       if (!AbortSignal.timeout) {
         Object.defineProperty(AbortSignal, 'timeout', {
           configurable: true,
