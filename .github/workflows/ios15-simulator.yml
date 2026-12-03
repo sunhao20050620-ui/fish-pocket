@@ -55,7 +55,7 @@ jobs:
       - name: Verify the arm64 simulator framework
         run: |
           slice=vendor/nodejs-mobile/rooted/NodeMobile.xcframework/ios-arm64-simulator
-          xcrun lipo -verify_arch arm64 "$slice/NodeMobile.framework/NodeMobile"
+          xcrun lipo "$slice/NodeMobile.framework/NodeMobile" -verify_arch arm64
           scripts/check-root-imports.sh
 
       - name: Assemble the on-device engine
