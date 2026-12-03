@@ -2,6 +2,9 @@
 name: Fish Pocket iOS 15 IPA
 
 on:
+  push:
+    branches: [ios15]
+    paths: [.github/workflows/ios15-device.yml]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
