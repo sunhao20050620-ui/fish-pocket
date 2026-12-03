@@ -27,8 +27,16 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private let retry = UIButton(type: .system)
     private let webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
+        if let url = Bundle.main.url(forResource: "ios15-web-compat", withExtension: "js", subdirectory: "nodejs-project"),
+           let compatibility = try? String(contentsOf: url, encoding: .utf8) {
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: compatibility,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            ))
+        }
         configuration.userContentController.addUserScript(WKUserScript(
-            source: compatibilityJavaScript,
+            source: initialSurfaceJavaScript,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
@@ -167,28 +175,8 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         return nil
     }
 
-    // The bundled frontend uses APIs shipped after the first iOS 15 WebKit releases.
-    private static let compatibilityJavaScript = """
+    private static let initialSurfaceJavaScript = """
     (function () {
-        if (!Array.prototype.at) {
-            Object.defineProperty(Array.prototype, 'at', {
-                configurable: true, writable: true,
-                value: function (index) {
-                    'use strict';
-                    if (this == null) throw new TypeError('Array.at called on null or undefined');
-                    const length = Math.min(Math.max(Math.trunc(+this.length) || 0, 0), Number.MAX_SAFE_INTEGER);
-                    const offset = Math.trunc(+index) || 0;
-                    const resolved = offset < 0 ? length + offset : offset;
-                    return resolved >= 0 && resolved < length ? this[resolved] : undefined;
-                }
-            });
-        }
-        if (!Object.hasOwn) {
-            Object.defineProperty(Object, 'hasOwn', {
-                configurable: true, writable: true,
-                value: function (object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
-            });
-        }
         try {
             if (localStorage.getItem('ds-bot:surface') === null) localStorage.setItem('ds-bot:surface', 'agent');
         } catch (_) {}

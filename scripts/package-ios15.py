@@ -69,6 +69,7 @@ def package(app, ipa):
         "Frameworks/DshRoot.framework/DshRoot",
         "Frameworks/NodeMobile.framework/NodeMobile",
         "nodejs-project/main.mjs",
+        "nodejs-project/ios15-web-compat.js",
     ):
         if not (app / relative).is_file():
             raise ValueError(f"App bundle is missing {relative}")

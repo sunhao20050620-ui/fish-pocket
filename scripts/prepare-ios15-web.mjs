@@ -1,4 +1,5 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -8,26 +9,135 @@ if (!modulePath) {
   throw new Error('Usage: node scripts/prepare-ios15-web.mjs <esbuild module path> [bundled engine path]');
 }
 
-const { default: esbuild } = await import(pathToFileURL(path.resolve(modulePath)).href);
+const toolsModule = pathToFileURL(path.resolve(modulePath));
+const { default: esbuild } = await import(toolsModule.href);
 if (esbuild.version !== '0.25.12') {
   throw new Error(`Expected esbuild 0.25.12, found ${esbuild.version}`);
 }
 
-const frontend = path.join(bundledEngine, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist');
-const entries = await readdir(frontend, { recursive: true, withFileTypes: true });
-const files = entries
-  .filter((entry) => entry.isFile() && /\.[cm]?js$/.test(entry.name))
-  .map((entry) => path.join(entry.parentPath, entry.name));
+const require = createRequire(toolsModule);
+const coreJS = require.resolve('core-js/package.json');
+const { version } = require(coreJS);
+if (version !== '3.47.0') {
+  throw new Error(`Expected core-js 3.47.0, found ${version}`);
+}
+const coreJSLicense = await readFile(path.join(path.dirname(coreJS), 'LICENSE'), 'utf8');
+const polyfills = await esbuild.build({
+  stdin: {
+    contents: `
+      import 'core-js/modules/es.array.at.js';
+      import 'core-js/modules/es.array.find-last.js';
+      import 'core-js/modules/es.array.find-last-index.js';
+      import 'core-js/modules/es.array.to-reversed.js';
+      import 'core-js/modules/es.array.to-sorted.js';
+      import 'core-js/modules/es.object.has-own.js';
+      import 'core-js/modules/es.promise.with-resolvers.js';
+      import 'core-js/modules/web.structured-clone.js';
+
+      if (!('reason' in AbortSignal.prototype)) {
+        const reasons = new WeakMap();
+        const abort = AbortController.prototype.abort;
+        Object.defineProperty(AbortSignal.prototype, 'reason', {
+          configurable: true,
+          get() { return reasons.get(this); },
+        });
+        Object.defineProperty(AbortController.prototype, 'abort', {
+          configurable: true,
+          writable: true,
+          value(reason = new DOMException('The operation was aborted.', 'AbortError')) {
+            if (!this.signal.aborted) reasons.set(this.signal, reason);
+            return abort.call(this);
+          },
+        });
+      }
+      if (!AbortSignal.timeout) {
+        Object.defineProperty(AbortSignal, 'timeout', {
+          configurable: true,
+          writable: true,
+          value(milliseconds) {
+            const controller = new AbortController();
+            setTimeout(() => controller.abort(new DOMException('The operation timed out.', 'TimeoutError')), milliseconds);
+            return controller.signal;
+          },
+        });
+      }
+      if (!AbortSignal.any) {
+        Object.defineProperty(AbortSignal, 'any', {
+          configurable: true,
+          writable: true,
+          value(signals) {
+            const controller = new AbortController();
+            const candidates = Array.from(new Set(signals));
+            const aborted = candidates.find((signal) => signal.aborted);
+            if (aborted) controller.abort(aborted.reason);
+            else {
+              const finish = (event) => {
+                for (const signal of candidates) signal.removeEventListener('abort', finish);
+                controller.abort(event.target.reason);
+              };
+              for (const signal of candidates) signal.addEventListener('abort', finish, { once: true });
+            }
+            return controller.signal;
+          },
+        });
+      }
+
+      if (globalThis.crypto && !crypto.randomUUID) {
+        Object.defineProperty(crypto, 'randomUUID', {
+          configurable: true,
+          writable: true,
+          value: function () {
+            const bytes = crypto.getRandomValues(new Uint8Array(16));
+            bytes[6] = (bytes[6] & 0x0f) | 0x40;
+            bytes[8] = (bytes[8] & 0x3f) | 0x80;
+            const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'));
+            return [hex.slice(0, 4), hex.slice(4, 6), hex.slice(6, 8), hex.slice(8, 10), hex.slice(10)]
+              .map((part) => part.join('')).join('-');
+          },
+        });
+      }
+    `,
+    resolveDir: path.dirname(coreJS),
+    sourcefile: 'ios15-web-compat.js',
+  },
+  bundle: true,
+  format: 'iife',
+  target: 'safari15.2',
+  write: false,
+  minify: true,
+  banner: { js: `/*!\n${coreJSLicense}*/` },
+});
+await writeFile(path.join(bundledEngine, 'ios15-web-compat.js'), polyfills.outputFiles[0].contents);
+
+const modules = path.join(bundledEngine, 'node_modules');
+const frontend = path.join(modules, '@deepseek-ai', 'dsh-web-frontend', 'dist');
+
+async function javaScriptFiles(directory, matchesName) {
+  const entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile() && matchesName.test(entry.name))
+    .map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+const files = (await javaScriptFiles(frontend, /\.[cm]?js$/)).map((file) => ({ file }));
 if (files.length === 0) {
   throw new Error(`No packaged frontend JavaScript found in ${frontend}`);
 }
 
+// These files register browser plugins in the host's module loader. Some are served
+// as individual assets and some are sent with neighboring scripts in a combo URL.
+const clientFiles = await javaScriptFiles(modules, /^client(?:\.[\w-]+)*\.[cm]?js$/);
+for (const file of clientFiles) {
+  if ((await readFile(file, 'utf8')).includes('__ModuleLoader__')) files.push({ file, format: 'iife' });
+}
+
 // Transpile each module in place so the packaged entry points and chunk links still resolve.
-for (const file of files) {
-  const sourcefile = path.relative(frontend, file);
+for (const { file, format } of files) {
+  const sourcefile = path.relative(modules, file);
   const source = await readFile(file, 'utf8');
   const result = await esbuild.transform(source, {
     loader: 'js',
+    format,
     sourcefile,
     target: 'safari15.2',
     minify: true,
