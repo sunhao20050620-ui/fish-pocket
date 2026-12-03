@@ -158,6 +158,16 @@ function replaceMatches(source, pattern, replacement, count, file) {
 }
 
 function patchLookbehind(file, source) {
+  if (/^@deepseek-ai\/dsh-web-frontend\/dist\/assets\/vendor-[^/]+\.js$/.test(file)) {
+    // GFM's email autolinker checks the previous Unicode character. rereg passes
+    // the original input and offset to its replacement callback.
+    const emailAutolink = /(new RegExp\(")\(\?<=\^\|\\\\s\|\\\\p\{P\}\|\\\\p\{S\}\)([^"]+","gu"\)),(\w+)\]/g;
+    return replaceMatches(source, emailAutolink, (_, start, pattern, autolink) =>
+      start + pattern + ',(value,local,domain,match)=>'
+      + '(match.index===0||/[\\s\\p{P}\\p{S}]$/u.test(match.input.slice(Math.max(0,match.index-2),match.index)))'
+      + '?' + autolink + '(value,local,domain,match):false]', 1, file);
+  }
+
   if (file === 'ds-bot/client.js') {
     // Preserve the delimiter when scaling CSS lengths. Brand patterns only use .test().
     const css = /=new RegExp\("\(\?<!\[\\\\w\.-\]\)([^"]+)","g"\),(\w+)=100,(\w+)=(\w+)=>\4\.replace\((\w+),\((\w+),(\w+)\)=>\{const (\w+)=Number\(\7\);return \8>0&&\8<\2\?([^:]+):\6\}\)/g;

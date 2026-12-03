@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   smoke:
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - name: Prepare diagnostics
@@ -34,7 +34,7 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.2.app
+          sudo xcode-select -s /Applications/Xcode_26.3.app
           xcodebuild -version
           uname -m | grep -x arm64
           xcrun simctl list runtimes | tee "$SIM_ARTIFACTS/runtimes.txt"
