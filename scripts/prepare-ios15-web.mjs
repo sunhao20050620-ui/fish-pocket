@@ -22,6 +22,7 @@ if (version !== '3.47.0') {
   throw new Error(`Expected core-js 3.47.0, found ${version}`);
 }
 const coreJSLicense = await readFile(path.join(path.dirname(coreJS), 'LICENSE'), 'utf8');
+const segmenterPath = fileURLToPath(new URL('../engine/runtime/intl-segmenter.mjs', import.meta.url));
 const polyfills = await esbuild.build({
   stdin: {
     contents: `
@@ -33,6 +34,11 @@ const polyfills = await esbuild.build({
       import 'core-js/modules/es.object.has-own.js';
       import 'core-js/modules/es.promise.with-resolvers.js';
       import 'core-js/modules/web.structured-clone.js';
+      import { Segmenter } from ${JSON.stringify(segmenterPath)};
+
+      if (!Intl.Segmenter) {
+        Object.defineProperty(Intl, 'Segmenter', { value: Segmenter, configurable: true, writable: true });
+      }
 
       if (!('reason' in AbortSignal.prototype)) {
         const reasons = new WeakMap();
@@ -140,9 +146,50 @@ for (const file of clientFiles) {
   if ((await readFile(file, 'utf8')).includes('__ModuleLoader__')) files.push({ file, format: 'iife' });
 }
 
+// Safari 15 does not support lookbehind. esbuild converts these literals to
+// RegExp constructors, which still throw on the device. Rewrite the specific
+// expressions in the pinned browser clients after transpiling.
+function replaceMatches(source, pattern, replacement, count, file) {
+  const matches = [...source.matchAll(pattern)];
+  if (matches.length !== count) {
+    throw new Error(`${file}: expected ${count} matches for ${pattern}, found ${matches.length}`);
+  }
+  return source.replace(pattern, replacement);
+}
+
+function patchLookbehind(file, source) {
+  if (file === 'ds-bot/client.js') {
+    // Preserve the delimiter when scaling CSS lengths. Brand patterns only use .test().
+    const css = /=new RegExp\("\(\?<!\[\\\\w\.-\]\)([^"]+)","g"\),(\w+)=100,(\w+)=(\w+)=>\4\.replace\((\w+),\((\w+),(\w+)\)=>\{const (\w+)=Number\(\7\);return \8>0&&\8<\2\?([^:]+):\6\}\)/g;
+    source = replaceMatches(source, css,
+      (_, pattern, limit, wrapper, input, regexp, whole, number, amount, scaled) =>
+        '=new RegExp("(^|[^\\\\w.-])' + pattern + '","g"),' + limit + '=100,' + wrapper + '=' + input
+        + '=>' + input + '.replace(' + regexp + ',(' + whole + ',prefix,' + number + ')=>{const ' + amount
+        + '=Number(' + number + ');return ' + amount + '>0&&' + amount + '<' + limit
+        + '?prefix+' + scaled + ':' + whole + '})',
+      1, file);
+    return replaceMatches(source, /\(\?<!\[([a-z0-9-]+)\]\)/g, '(?:^|[^$1])', 22, file);
+  }
+
+  if (file === '@deepseek-ai/dsh-client-ui-goal/lib/client.js') {
+    // This presence check is followed by validation of each command's boundaries.
+    return replaceMatches(source, /\(\?<!\\\\S\)/g, '', 1, file);
+  }
+
+  if (/^@deepseek-ai\/dsh-client-ui-(?:reference|skill)\/lib\/client\.js$/.test(file)) {
+    source = replaceMatches(source, /\(\?<!\\\\S\)/g, '', 1, file);
+    const loop = /for\(let (\w+)=(\w+)\.exec\((\w+)\);\1!==null;\1=\2\.exec\(\3\)\)\{/g;
+    return replaceMatches(source, loop, (header, match, regexp, input) =>
+      header + 'if(' + match + '.index>0&&/\\S/u.test(' + input + '.slice(' + match + '.index-1,'
+      + match + '.index))){' + regexp + '.lastIndex=' + match + '.index+1;continue;}', 1, file);
+  }
+
+  return source;
+}
+
 // Transpile each module in place so the packaged entry points and chunk links still resolve.
 for (const { file, format } of files) {
-  const sourcefile = path.relative(modules, file);
+  const sourcefile = path.relative(modules, file).split(path.sep).join('/');
   const source = await readFile(file, 'utf8');
   const result = await esbuild.transform(source, {
     loader: 'js',
@@ -153,7 +200,7 @@ for (const { file, format } of files) {
   });
   const warnings = await esbuild.formatMessages(result.warnings, { kind: 'warning' });
   for (const warning of warnings) console.warn(warning);
-  await writeFile(file, result.code);
+  await writeFile(file, patchLookbehind(sourcefile, result.code));
 }
 
 console.log(`Prepared ${files.length} frontend modules for Safari 15.2.`);

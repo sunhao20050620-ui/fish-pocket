@@ -2,8 +2,6 @@
 name: Fish Pocket iOS 15 IPA
 
 on:
-  push:
-    branches: [ios15]
   workflow_dispatch:
 
 permissions:

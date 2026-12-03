@@ -1,4 +1,5 @@
 import Combine
+import OSLog
 import UIKit
 import WebKit
 
@@ -21,30 +22,31 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 @MainActor
 private final class LegacyViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private static let log = Logger(subsystem: "com.wsw.dsh-ios.legacy15", category: "startup")
+    private static let startupHandler = "fishPocketStartup"
+
     private let engine = LegacyEngine.shared
+    private let overlay = UIView()
     private let status = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let retry = UIButton(type: .system)
-    private let webView: WKWebView = {
+    private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
-        if let url = Bundle.main.url(forResource: "ios15-web-compat", withExtension: "js", subdirectory: "nodejs-project"),
-           let compatibility = try? String(contentsOf: url, encoding: .utf8) {
-            configuration.userContentController.addUserScript(WKUserScript(
-                source: compatibility,
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true
-            ))
-        }
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: initialSurfaceJavaScript,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        ))
+        let scripts = configuration.userContentController
+        scripts.add(StartupMessages(owner: self), name: Self.startupHandler)
         return WKWebView(frame: .zero, configuration: configuration)
     }()
     private var observation: AnyCancellable?
     private var engineURL: URL?
     private var loading: WKNavigation?
+    private var startupID: String?
+    private var startupTimeout: Task<Void, Never>?
+    private var startupError: StartupEvent?
+
+    private static let compatibilityJavaScript: String? = {
+        guard let url = Bundle.main.url(forResource: "ios15-web-compat", withExtension: "js", subdirectory: "nodejs-project") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -52,13 +54,18 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
-        webView.isHidden = true
         view.addSubview(webView)
+
+        // WebKit can defer layout in a hidden view. Cover it while its controls render.
+        overlay.backgroundColor = .systemBackground
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(overlay)
 
         status.textAlignment = .center
         status.numberOfLines = 0
         status.font = .preferredFont(forTextStyle: .body)
         status.adjustsFontForContentSizeCategory = true
+        overlay.accessibilityIdentifier = "fish-pocket-startup"
         spinner.hidesWhenStopped = true
         retry.setTitle("重试", for: .normal)
         retry.addTarget(self, action: #selector(retryLoading), for: .touchUpInside)
@@ -68,13 +75,18 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         panel.alignment = .center
         panel.spacing = 12
         panel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(panel)
-        let safeArea = view.safeAreaLayoutGuide
+        overlay.addSubview(panel)
+        let safeArea = overlay.safeAreaLayoutGuide
+        let webArea = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: safeArea.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: webArea.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: webArea.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: webArea.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: webArea.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             panel.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
             panel.centerYAnchor.constraint(equalTo: safeArea.centerYAnchor),
             panel.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: 24),
@@ -86,31 +98,87 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     }
 
     private func render(_ phase: LegacyEngine.Phase) {
-        webView.stopLoading()
-        loading = nil
+        stopStartup()
         engineURL = nil
         switch phase {
         case .starting:
+            recordStartup("starting")
+            Self.log.info("engine-starting")
             showStatus("正在启动本机引擎…", busy: true)
         case let .running(url, _):
+            recordStartup("engine-ready")
+            Self.log.info("engine-ready")
             engineURL = url
             loadPage(url)
         case let .failed(message):
+            recordStartup("chat-failed", code: "engine")
+            Self.log.error("chat-failed engine")
             showStatus(message, canRetry: engine.canRestart)
         case .unsupported:
+            recordStartup("chat-failed", code: "unsupported-cpu")
+            Self.log.error("chat-failed unsupported-cpu")
             showStatus("这台 iPhone 的处理器无法运行本机引擎。")
         }
     }
 
     private func loadPage(_ url: URL) {
+        stopStartup()
+        startupError = nil
+        guard let compatibility = Self.compatibilityJavaScript else {
+            failStartup("missing-compatibility", message: "安装包缺少会话页面的兼容文件。")
+            return
+        }
+        let id = UUID().uuidString
+        startupID = id
+        let scripts = webView.configuration.userContentController
+        scripts.removeAllUserScripts()
+        scripts.addUserScript(WKUserScript(source: Self.startupJavaScript(id: id), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        scripts.addUserScript(WKUserScript(source: compatibility, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        recordStartup("page-loading")
+        Self.log.info("chat-loading")
         showStatus("正在打开会话…", busy: true)
         loading = webView.load(URLRequest(url: url))
+        startupTimeout = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 40_000_000_000) } catch { return }
+            guard let self else { return }
+            let code = self.startupError?.rawValue ?? "page-timeout"
+            self.failStartup(code, message: "会话界面加载超时。\n（\(code)）")
+        }
+    }
+
+    private func stopStartup() {
+        startupTimeout?.cancel()
+        startupTimeout = nil
+        loading = nil
+        startupID = nil
+        webView.stopLoading()
+    }
+
+    private func failStartup(_ code: String, message: String, canRetry: Bool = true) {
+        stopStartup()
+        recordStartup("chat-failed", code: code)
+        Self.log.error("chat-failed \(code, privacy: .public)")
+        showStatus(message, canRetry: canRetry)
+    }
+
+    private func recordStartup(_ stage: String, code: String? = nil) {
+        var fields = ["stage": stage]
+        fields["code"] = code
+        do {
+            let directory = try FileManager.default.url(
+                for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+            let data = try JSONEncoder().encode(fields)
+            try data.write(to: directory.appendingPathComponent("FishPocket-startup.json"), options: .atomic)
+        } catch {
+            Self.log.error("startup-state-write-failed")
+        }
     }
 
     private func showStatus(_ message: String, busy: Bool = false, canRetry: Bool = false) {
-        webView.isHidden = true
+        overlay.isHidden = false
+        webView.accessibilityElementsHidden = true
         status.text = message
-        status.isHidden = false
         retry.isHidden = !canRetry
         if busy { spinner.startAnimating() } else { spinner.stopAnimating() }
     }
@@ -120,18 +188,15 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard navigation === loading else { return }
-        loading = nil
-        spinner.stopAnimating()
-        status.isHidden = true
-        retry.isHidden = true
-        webView.isHidden = false
+        guard let loading, loading === navigation else { return }
+        recordStartup("page-loaded")
+        Self.log.info("chat-html-loaded")
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        guard loading === navigation else { return }
-        loading = nil
-        showStatus("无法打开本机会话。", canRetry: engineURL != nil)
+        guard let loading, loading === navigation else { return }
+        let code = (error as NSError).code
+        failStartup("navigation-\(code)", message: "无法打开本机会话。\n（\(code)）", canRetry: engineURL != nil)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -140,7 +205,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard engineURL != nil else { return }
-        showStatus("会话页面已关闭。", canRetry: true)
+        failStartup("web-process", message: "会话页面已关闭。")
     }
 
     private func isEnginePage(_ url: URL) -> Bool {
@@ -165,6 +230,19 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
 
     func webView(
         _ webView: WKWebView,
+        decidePolicyFor response: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        guard loading != nil, response.isForMainFrame,
+              let http = response.response as? HTTPURLResponse, http.statusCode >= 400 else {
+            return decisionHandler(.allow)
+        }
+        decisionHandler(.cancel)
+        failStartup("http-\(http.statusCode)", message: "无法打开本机会话。\n（HTTP \(http.statusCode)）")
+    }
+
+    func webView(
+        _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction,
         windowFeatures: WKWindowFeatures
@@ -175,11 +253,105 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         return nil
     }
 
-    private static let initialSurfaceJavaScript = """
+    @MainActor
+    private final class StartupMessages: NSObject, WKScriptMessageHandler {
+        weak var owner: LegacyViewController?
+
+        init(owner: LegacyViewController) { self.owner = owner }
+
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let owner, let startupID = owner.startupID, message.frameInfo.isMainFrame,
+                  let url = message.frameInfo.request.url, owner.isEnginePage(url),
+                  let fields = message.body as? [String: String], fields["id"] == startupID,
+                  let name = fields["event"], let event = StartupEvent(rawValue: name) else { return }
+            owner.receiveStartupEvent(event)
+        }
+    }
+
+    private func receiveStartupEvent(_ event: StartupEvent) {
+        if event == .ready {
+            startupTimeout?.cancel()
+            startupTimeout = nil
+            loading = nil
+            startupID = nil
+            spinner.stopAnimating()
+            overlay.isHidden = true
+            webView.accessibilityElementsHidden = false
+            recordStartup("chat-ready")
+            Self.log.info("chat-ready")
+        } else {
+            if event.isError, startupError == nil { startupError = event }
+            Self.log.info("chat-web \(event.rawValue, privacy: .public)")
+        }
+    }
+
+    private enum StartupEvent: String {
+        case entered = "document-start"
+        case boot = "scripts-ready"
+        case ready = "controls-ready"
+        case syntax = "javascript-syntax"
+        case reference = "javascript-reference"
+        case type = "javascript-type"
+        case script = "javascript-error"
+        case resource = "script-resource"
+        case rejection = "javascript-rejection"
+
+        var isError: Bool { self != .entered && self != .boot && self != .ready }
+    }
+
+    private static func startupJavaScript(id: String) -> String {
+        """
     (function () {
+        // Report fixed event names only. URLs, error messages and stacks may contain tokens or text.
+        const channel = window.webkit.messageHandlers.\(startupHandler);
+        const events = new Set();
+        const report = (event) => {
+            if (events.has(event)) return;
+            events.add(event);
+            channel.postMessage({ id: '\(id)', event });
+        };
+        report('document-start');
+        function scriptError(event) {
+            if (event.target instanceof HTMLScriptElement) return report('script-resource');
+            switch (event.error && event.error.name) {
+                case 'SyntaxError': return report('javascript-syntax');
+                case 'ReferenceError': return report('javascript-reference');
+                case 'TypeError': return report('javascript-type');
+                default: if (event instanceof ErrorEvent) report('javascript-error');
+            }
+        }
+        function rejection() { report('javascript-rejection'); }
+        addEventListener('error', scriptError, true);
+        addEventListener('unhandledrejection', rejection);
         try {
             if (localStorage.getItem('ds-bot:surface') === null) localStorage.setItem('ds-bot:surface', 'agent');
         } catch (_) {}
+        function visible(element) {
+            const box = element.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0
+                && box.left < innerWidth && box.top < innerHeight && getComputedStyle(element).visibility === 'visible';
+        }
+        let sawBoot = false;
+        function stop() {
+            clearInterval(timer);
+            clearTimeout(deadline);
+            removeEventListener('error', scriptError, true);
+            removeEventListener('unhandledrejection', rejection);
+        }
+        const timer = setInterval(() => {
+            if (!sawBoot && window.__DSH_BOOT_READY__) {
+                sawBoot = true;
+                window.__DSH_BOOT_READY__.promise.then(() => report('scripts-ready'));
+            }
+            const input = [...document.querySelectorAll('[data-composer-input][contenteditable="true"]')].some(visible);
+            // DS Bot and DSH supply different model buttons, and their accessible names are localized.
+            const model = [...document.querySelectorAll('button.bt-model-trigger, button._7KE1Ra_trigger')].some(visible);
+            if (!input || !model) return;
+            stop();
+            report('controls-ready');
+        }, 200);
+        const deadline = setTimeout(stop, 40000);
     })();
     """
+    }
 }

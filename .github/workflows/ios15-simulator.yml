@@ -1,0 +1,132 @@
+name: Fish Pocket iOS 15 Simulator
+
+on:
+  push:
+    branches: [ios15]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios15-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - name: Prepare diagnostics
+        run: |
+          mkdir -p "$RUNNER_TEMP/fish-pocket-ios15-simulator"
+          printf 'SIM_ARTIFACTS=%s\nSIM_DERIVED_DATA=%s\n' \
+            "$RUNNER_TEMP/fish-pocket-ios15-simulator" \
+            "$RUNNER_TEMP/fish-pocket-ios15-simulator-build" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+          uname -m | grep -x arm64
+          xcrun simctl list runtimes | tee "$SIM_ARTIFACTS/runtimes.txt"
+
+      - name: Restore NodeMobile
+        id: nodejs-mobile
+        uses: actions/cache@v5
+        with:
+          path: |
+            vendor/nodejs-mobile/ios
+            vendor/nodejs-mobile/rooted
+          key: nodejs-mobile-${{ hashFiles('scripts/fetch-nodejs-mobile.sh') }}
+
+      - name: Fetch NodeMobile
+        if: steps.nodejs-mobile.outputs.cache-hit != 'true'
+        run: scripts/fetch-nodejs-mobile.sh
+
+      - name: Verify the arm64 simulator framework
+        run: |
+          slice=vendor/nodejs-mobile/rooted/NodeMobile.xcframework/ios-arm64-simulator
+          xcrun lipo -verify_arch arm64 "$slice/NodeMobile.framework/NodeMobile"
+          scripts/check-root-imports.sh
+
+      - name: Assemble the on-device engine
+        run: scripts/build-engine.sh
+
+      - name: Prepare the interface for iOS 15 WebKit
+        run: |
+          tools="$RUNNER_TEMP/fish-pocket-web-tools"
+          npm install --prefix "$tools" --no-save --no-audit --no-fund --ignore-scripts esbuild@0.25.12 core-js@3.47.0
+          node scripts/prepare-ios15-web.mjs "$tools/node_modules/esbuild/lib/main.js"
+
+      - name: Generate Xcode project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd app
+          xcodegen generate --quiet
+          package_pins=DshIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          mkdir -p "$package_pins"
+          cp ci_scripts/Package.resolved "$package_pins/Package.resolved"
+
+      - name: Compile for iPhone and iPad
+        working-directory: app
+        run: |
+          xcodebuild -project DshIOS.xcodeproj -scheme DshIOS15 \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/fish-pocket-ios15-device" -skipPackagePluginValidation \
+            ARCHS=arm64 IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO \
+            build -quiet
+
+      - name: Validate and package IPA
+        run: |
+          python3 scripts/package-ios15.py \
+            "$RUNNER_TEMP/fish-pocket-ios15-device/Build/Products/Release-iphoneos/DshIOS15.app" \
+            "$RUNNER_TEMP/Fish-Pocket-iOS15.ipa"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fish-Pocket-iOS15
+          path: ${{ runner.temp }}/Fish-Pocket-iOS15.ipa
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Compile for the arm64 iPhone simulator
+        working-directory: app
+        run: |
+          set -o pipefail
+          xcodebuild -project DshIOS.xcodeproj -scheme DshIOS15 \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$SIM_DERIVED_DATA" -skipPackagePluginValidation \
+            ARCHS=arm64 IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO \
+            build -quiet 2>&1 | tee "$SIM_ARTIFACTS/build.log"
+          app="$SIM_DERIVED_DATA/Build/Products/Release-iphonesimulator/DshIOS15.app"
+          for binary in "$app/DshIOS15" "$app"/Frameworks/*.framework; do
+            if [[ -d "$binary" ]]; then
+              framework_name=$(basename "$binary" .framework)
+              binary="$binary/$framework_name"
+            fi
+            xcrun vtool -show-build "$binary"
+          done | tee "$SIM_ARTIFACTS/build-platform.txt"
+
+      - name: Boot, install and verify the chat screen
+        run: |
+          bash scripts/ios15-sim-smoke.sh \
+            "$SIM_DERIVED_DATA/Build/Products/Release-iphonesimulator/DshIOS15.app" \
+            "$SIM_ARTIFACTS"
+
+      - name: Upload startup diagnostics and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fish-Pocket-iOS15-simulator
+          path: ${{ runner.temp }}/fish-pocket-ios15-simulator
+          if-no-files-found: warn
