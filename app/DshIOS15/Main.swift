@@ -22,7 +22,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 @MainActor
-private final class LegacyViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+private final class LegacyViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private static let log = Logger(subsystem: "com.wsw.dsh-ios.legacy15", category: "startup")
     private static let startupHandler = "fishPocketStartup"
     private static let deepSeekLoginHandler = "fishPocketDeepSeekLogin"
@@ -46,6 +46,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private var startupID: String?
     private var startupTimeout: Task<Void, Never>?
     private var startupError: StartupEvent?
+    private var sessionExport: (download: WKDownload, file: URL)?
 
     private static let compatibilityJavaScript: String? = {
         guard let url = Bundle.main.url(forResource: "ios15-web-compat", withExtension: "js", subdirectory: "nodejs-project") else { return nil }
@@ -217,12 +218,19 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         return url.scheme == engineURL.scheme && url.host == engineURL.host && url.port == engineURL.port
     }
 
+    private func isSessionExport(_ url: URL) -> Bool {
+        isEnginePage(url) && url.path == "/api/session.export"
+    }
+
     func webView(
         _ webView: WKWebView,
         decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         guard let url = action.request.url else { return decisionHandler(.cancel) }
+        if action.shouldPerformDownload, isSessionExport(url) {
+            return decisionHandler(.download)
+        }
         if isEnginePage(url) || (action.targetFrame?.isMainFrame == false && url.absoluteString == "about:blank") {
             return decisionHandler(.allow)
         }
@@ -237,12 +245,100 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         decidePolicyFor response: WKNavigationResponse,
         decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
+        if let url = response.response.url, isSessionExport(url) {
+            let status = (response.response as? HTTPURLResponse)?.statusCode
+            if status == 200, response.response.mimeType == "application/zip" {
+                decisionHandler(.download)
+            } else {
+                decisionHandler(.cancel)
+                showSessionExportError("无法下载会话日志，请重试。")
+            }
+            return
+        }
         guard loading != nil, response.isForMainFrame,
               let http = response.response as? HTTPURLResponse, http.statusCode >= 400 else {
             return decisionHandler(.allow)
         }
         decisionHandler(.cancel)
         failStartup("http-\(http.statusCode)", message: "无法打开本机会话。\n（HTTP \(http.statusCode)）")
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(
+        _ download: WKDownload,
+        decideDestinationUsing response: URLResponse,
+        suggestedFilename: String,
+        completionHandler: @escaping (URL?) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.mimeType == "application/zip", let url = http.url, isSessionExport(url) else {
+            completionHandler(nil)
+            showSessionExportError("无法下载会话日志，请重试。")
+            return
+        }
+        guard sessionExport == nil else {
+            completionHandler(nil)
+            showSessionExportError("已有会话日志正在导出，请稍后重试。")
+            return
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suggested = (suggestedFilename as NSString).lastPathComponent
+        let filename = suggested.hasPrefix("dsh-session-") && suggested.hasSuffix(".zip") ? suggested : "dsh-session.zip"
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            let file = directory.appendingPathComponent(filename)
+            sessionExport = (download, file)
+            completionHandler(file)
+        } catch {
+            completionHandler(nil)
+            showSessionExportError("无法保存会话日志，请重试。")
+        }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let export = sessionExport, export.download === download else { return }
+        var presenter: UIViewController = self
+        while let presented = presenter.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+        guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
+            removeSessionExport(export.file)
+            return
+        }
+        let share = UIActivityViewController(activityItems: [export.file], applicationActivities: nil)
+        if let popover = share.popoverPresentationController {
+            popover.sourceView = presenter.view
+            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        share.completionWithItemsHandler = { [weak self] _, _, _, _ in
+            self?.removeSessionExport(export.file)
+        }
+        presenter.present(share, animated: true)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        guard let export = sessionExport, export.download === download else { return }
+        removeSessionExport(export.file)
+        showSessionExportError("会话日志下载失败，请重试。")
+    }
+
+    private func removeSessionExport(_ file: URL) {
+        sessionExport = nil
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    private func showSessionExportError(_ message: String) {
+        guard viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+        let alert = UIAlertController(title: "会话日志", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "好", style: .default))
+        present(alert, animated: true)
     }
 
     func webView(
