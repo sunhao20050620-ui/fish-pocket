@@ -9,6 +9,7 @@ on:
       - app/DshIOS15/**
       - scripts/prepare-ios15-web.mjs
       - scripts/ios15-menu-position.mjs
+      - scripts/ios15-thinking-style.mjs
   workflow_dispatch:
 
 permissions:

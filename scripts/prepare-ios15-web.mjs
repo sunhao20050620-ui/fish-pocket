@@ -24,6 +24,7 @@ if (version !== '3.47.0') {
 const coreJSLicense = await readFile(path.join(path.dirname(coreJS), 'LICENSE'), 'utf8');
 const segmenterPath = fileURLToPath(new URL('../engine/runtime/intl-segmenter.mjs', import.meta.url));
 const menuPositionPath = fileURLToPath(new URL('./ios15-menu-position.mjs', import.meta.url));
+const thinkingStylePath = fileURLToPath(new URL('./ios15-thinking-style.mjs', import.meta.url));
 const polyfills = await esbuild.build({
   stdin: {
     contents: `
@@ -35,8 +36,10 @@ const polyfills = await esbuild.build({
       import 'core-js/modules/es.object.has-own.js';
       import 'core-js/modules/es.promise.with-resolvers.js';
       import 'core-js/modules/web.structured-clone.js';
+      import 'core-js/modules/web.url.can-parse.js';
       import { Segmenter } from ${JSON.stringify(segmenterPath)};
       import ${JSON.stringify(menuPositionPath)};
+      import ${JSON.stringify(thinkingStylePath)};
 
       if (!Intl.Segmenter) {
         Object.defineProperty(Intl, 'Segmenter', { value: Segmenter, configurable: true, writable: true });
