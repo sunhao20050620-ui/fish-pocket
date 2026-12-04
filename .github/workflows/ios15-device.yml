@@ -8,6 +8,7 @@ on:
       - .github/workflows/ios15-device.yml
       - app/DshIOS15/**
       - scripts/prepare-ios15-web.mjs
+      - scripts/ios15-menu-position.mjs
   workflow_dispatch:
 
 permissions:

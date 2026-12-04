@@ -23,6 +23,7 @@ if (version !== '3.47.0') {
 }
 const coreJSLicense = await readFile(path.join(path.dirname(coreJS), 'LICENSE'), 'utf8');
 const segmenterPath = fileURLToPath(new URL('../engine/runtime/intl-segmenter.mjs', import.meta.url));
+const menuPositionPath = fileURLToPath(new URL('./ios15-menu-position.mjs', import.meta.url));
 const polyfills = await esbuild.build({
   stdin: {
     contents: `
@@ -35,6 +36,7 @@ const polyfills = await esbuild.build({
       import 'core-js/modules/es.promise.with-resolvers.js';
       import 'core-js/modules/web.structured-clone.js';
       import { Segmenter } from ${JSON.stringify(segmenterPath)};
+      import ${JSON.stringify(menuPositionPath)};
 
       if (!Intl.Segmenter) {
         Object.defineProperty(Intl, 'Segmenter', { value: Segmenter, configurable: true, writable: true });
@@ -224,6 +226,28 @@ function patchDeepSeekLogin(file, source) {
   `, 1, file);
 }
 
+function markMenuAnchors(file, source) {
+  if (!/^@deepseek-ai\/dsh-web-frontend\/dist\/assets\/index-[^/]+\.js$/.test(file)) return source;
+
+  // WebKit drops unknown CSS properties, so expose the existing trigger keys
+  // with custom properties that are also readable on iOS 15.
+  const trigger = '--dsh-legacy-menu-trigger';
+  const target = '--dsh-legacy-menu-target';
+  source = replaceMatches(source, /style:(\w+)\?\{positionAnchor:(\w+)\}:void 0,"data-anchor-side"/g,
+    (_, portal, anchor) => 'style:' + portal + '?{positionAnchor:' + anchor + ',"' + target + '":' + anchor + '}:void 0,"data-anchor-side"', 1, file);
+  source = replaceMatches(source, /style:\{anchorName:(\w+===void 0\?\w+:void 0),\.\.\./g,
+    (_, anchor) => 'style:{anchorName:' + anchor + ',"' + trigger + '":' + anchor + ',...', 1, file);
+  source = replaceMatches(source, /(\w+)\.style\.setProperty\("anchor-name",(\w+)\),\(\)=>\{\1\.style\.setProperty\("anchor-name",(\w+),(\w+)\)\}/g,
+    (_, element, anchor, previous, priority) => element + '.style.setProperty("anchor-name",' + anchor + '),'
+      + element + '.style.setProperty("' + trigger + '",' + anchor + '),()=>{'
+      + element + '.style.setProperty("anchor-name",' + previous + ',' + priority + ');'
+      + element + '.style.removeProperty("' + trigger + '")}', 1, file);
+  source = replaceMatches(source, /style:\{anchorName:(\w+\.parentAnchor)\}/g,
+    (_, anchor) => 'style:{anchorName:' + anchor + ',"' + trigger + '":' + anchor + '}', 1, file);
+  return replaceMatches(source, /"--dsh-submenu-parent":(\w+\.parentAnchor),/g,
+    (_, anchor) => '"--dsh-submenu-parent":' + anchor + ',"' + target + '":' + anchor + ',', 1, file);
+}
+
 // Transpile each module in place so the packaged entry points and chunk links still resolve.
 for (const { file, format } of files) {
   const sourcefile = path.relative(modules, file).split(path.sep).join('/');
@@ -238,7 +262,7 @@ for (const { file, format } of files) {
   const warnings = await esbuild.formatMessages(result.warnings, { kind: 'warning' });
   for (const warning of warnings) console.warn(warning);
   const compatibleSource = patchLookbehind(sourcefile, result.code);
-  await writeFile(file, patchDeepSeekLogin(sourcefile, compatibleSource));
+  await writeFile(file, markMenuAnchors(sourcefile, patchDeepSeekLogin(sourcefile, compatibleSource)));
 }
 
 console.log(`Prepared ${files.length} frontend modules for Safari 15.2.`);
