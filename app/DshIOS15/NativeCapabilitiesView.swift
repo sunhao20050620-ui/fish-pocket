@@ -3,6 +3,7 @@ import CoreLocation
 import EventKit
 import Photos
 import SwiftUI
+import UserNotifications
 
 struct LegacyNativeCapabilitiesView: View {
     @Environment(\.dismiss) private var dismiss
@@ -66,7 +67,7 @@ struct LegacyNativeCapabilitiesView: View {
 
     @ViewBuilder
     private func permissionControl(_ permission: Permission) -> some View {
-        if requesting == permission {
+        if requesting == permission || permissions[permission] == nil {
             ProgressView()
         } else {
             switch permissions[permission] ?? .notDetermined {
@@ -84,7 +85,26 @@ struct LegacyNativeCapabilitiesView: View {
     }
 
     private func refreshPermissions() {
-        permissions = Dictionary(uniqueKeysWithValues: Permission.allCases.map { ($0, $0.access) })
+        for permission in Permission.allCases {
+            if let access = permission.systemAccess {
+                permissions[permission] = access
+            }
+        }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status = settings.authorizationStatus
+            Task { @MainActor in
+                switch status {
+                case .authorized, .provisional, .ephemeral:
+                    permissions[.notifications] = .enabled
+                case .notDetermined:
+                    permissions[.notifications] = .notDetermined
+                case .denied:
+                    permissions[.notifications] = .unavailable
+                @unknown default:
+                    permissions[.notifications] = .unavailable
+                }
+            }
+        }
         clipboardEnabled = DshNativeCapabilityEnabled("clipboard")
     }
 
@@ -110,7 +130,7 @@ struct LegacyNativeCapabilitiesView: View {
     }
 
     private enum Permission: String, CaseIterable, Identifiable {
-        case calendar, reminders, photos, location, contacts
+        case calendar, reminders, photos, location, contacts, notifications
 
         var id: Self { self }
 
@@ -121,10 +141,11 @@ struct LegacyNativeCapabilitiesView: View {
             case .photos: return "照片"
             case .location: return "位置"
             case .contacts: return "通讯录"
+            case .notifications: return "通知"
             }
         }
 
-        var access: Access {
+        var systemAccess: Access? {
             switch self {
             case .calendar:
                 return eventKitAccess(EKEventStore.authorizationStatus(for: .event))
@@ -151,6 +172,8 @@ struct LegacyNativeCapabilitiesView: View {
                 case .notDetermined: return .notDetermined
                 default: return .unavailable
                 }
+            case .notifications:
+                return nil // Read asynchronously by UNUserNotificationCenter.
             }
         }
 

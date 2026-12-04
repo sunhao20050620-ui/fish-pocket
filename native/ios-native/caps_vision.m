@@ -115,8 +115,22 @@ static void recognize_text(NSDictionary *args, DshNativeReply reply) {
   // Without this the default is English only, and a Chinese receipt comes back
   // as a handful of mangled Latin letters rather than as an obvious failure.
   NSArray *languages = args[@"languages"];
+#if defined(DSH_IOS15_LEGACY)
+  if ([languages isKindOfClass:NSArray.class] && languages.count > 0) {
+    request.recognitionLanguages = languages;
+  } else {
+    // Language availability depends on the OS revision and recognition level.
+    NSArray<NSString *> *supported = [request supportedRecognitionLanguagesAndReturnError:NULL];
+    NSMutableArray<NSString *> *defaults = [NSMutableArray array];
+    for (NSString *language in @[@"zh-Hans", @"zh-Hant", @"en-US"]) {
+      if ([supported containsObject:language]) [defaults addObject:language];
+    }
+    if (defaults.count > 0) request.recognitionLanguages = defaults;
+  }
+#else
   request.recognitionLanguages = [languages isKindOfClass:NSArray.class] && languages.count > 0
                                  ? languages : @[@"zh-Hans", @"zh-Hant", @"en-US"];
+#endif
   request.usesLanguageCorrection = YES;
 
   with_vision(args[@"path"], reply, @[request], ^{

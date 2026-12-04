@@ -76,9 +76,7 @@ typedef struct {
 // write in the sense this policy is about.
 static const dsh_capability CAPABILITIES[] = {
   {"device",   dsh_native_device,   {"info", NULL}, NULL, {NULL}, false},
-#if !defined(DSH_IOS15_LEGACY)
   {"notify",   dsh_native_notify,   {"schedule", "cancel", "pending", NULL}, "notifications", {NULL}, false},
-#endif
   {"calendar", dsh_native_calendar, {"list", "calendars", "create", "update", "delete", NULL}, "calendar",
    {"create", "update", "delete", NULL}, false},
   {"reminders", dsh_native_reminders, {"list", "create", "complete", "delete", NULL}, "reminders",
@@ -87,6 +85,7 @@ static const dsh_capability CAPABILITIES[] = {
   // `open` leaves the app, so it reaches no user data of ours and needs no
   // permission — what it needs instead is a scheme allowlist, in caps_open.m.
   {"open",     dsh_native_open,     {"url", NULL}, NULL, {NULL}, false},
+#endif
   {"nlp",      dsh_native_nlp,      {"language", "entities", "similar", NULL}, NULL, {NULL}, false},
   // MapKit's search and directions are Apple's servers answering a query, not
   // the user's position — no permission, and "near me" stays a `location` question.
@@ -95,7 +94,6 @@ static const dsh_capability CAPABILITIES[] = {
   // Its one risky argument is the path, and that goes through the engine's own
   // filesystem view, so it reaches nothing `fs` could not already open.
   {"vision",   dsh_native_vision,   {"text", "barcodes", "classify", "faces", NULL}, NULL, {NULL}, false},
-#endif
   // iOS asks for no up-front grant to read the clipboard, but it raises a
   // banner on every read, and what someone copied last is often the most
   // sensitive thing on their phone. So it is gated like the rest: the user
@@ -301,9 +299,9 @@ void DshNativeRequestPermission(NSString *permission, void (^done)(BOOL granted,
     DshPhotosGrantAccess(reply);
   } else if ([permission isEqualToString:@"contacts"]) {
     DshContactsGrantAccess(reply);
-#if !defined(DSH_IOS15_LEGACY)
   } else if ([permission isEqualToString:@"notifications"]) {
     DshNotifyGrantAccess(reply);
+#if !defined(DSH_IOS15_LEGACY)
   } else if ([permission isEqualToString:@"speech"]) {
     DshTranscribeGrantAccess(reply);
   } else if ([permission isEqualToString:@"health"]) {

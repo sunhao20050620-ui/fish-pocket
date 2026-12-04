@@ -508,12 +508,16 @@ targets:
           - bridge.m
           - eventkit_shared.m
           - caps_device.m
+          - caps_notify.m
           - caps_calendar.m
           - caps_reminders.m
           - caps_photos.m
           - caps_location.m
           - caps_contacts.m
           - caps_clipboard.m
+          - caps_nlp.m
+          - caps_maps.m
+          - caps_vision.m
     dependencies:
       - target: DshRoot
       - framework: ../vendor/nodejs-mobile/rooted/NodeMobile.xcframework
@@ -521,10 +525,14 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: ImageIO.framework
       - sdk: WebKit.framework
+      - sdk: UserNotifications.framework
       - sdk: EventKit.framework
       - sdk: Photos.framework
       - sdk: CoreLocation.framework
       - sdk: Contacts.framework
+      - sdk: NaturalLanguage.framework
+      - sdk: MapKit.framework
+      - sdk: Vision.framework
     info:
       path: DshIOS15/Info.plist
       properties:
@@ -549,7 +557,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../vendor/nodejs-mobile/ios/include/node", "$(SRCROOT)/../native/ios-native"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../vendor/nodejs-mobile/ios/include/node", "$(SRCROOT)/../native/ios-native", "$(SRCROOT)/../native/root"]
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/DshIOS15/Bridging-Header.h"
         GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "DSH_IMAGE_LINKED=1", "DSH_IOS_NATIVE_LINKED=1", "DSH_IOS15_LEGACY=1"]
   # The engine's filesystem view (native/root): libc's path functions, and libSystem re-exported.
