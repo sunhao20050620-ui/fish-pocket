@@ -6,6 +6,7 @@
 // generated Swift header, so nothing here depends on build order.
 #import "DshNativeBridge.h"
 #import "DshNativeCapabilities.h"
+#import "dsh_ios_native.h"
 
 NSString *const DshNativeActionSaved = @"saved";
 NSString *const DshNativeActionCancelled = @"cancelled";
@@ -45,8 +46,8 @@ void DshNativeConfirmWrite(NSString *capability, NSString *op, NSString *summary
       // Says who decided and where, because the agent reads this out and the
       // user may well have forgotten setting it.
       next(NO, [NSString stringWithFormat:
-                @"the user has set '%@' to read-only under Device capabilities in Connectors on the app's Explore "
-                 "tab (in the sidebar on an iPad before iOS 18). Nothing was changed. Only they can change that setting.", capability]);
+                @"the user has set '%@' to read-only under " DSH_NATIVE_SETTINGS_PATH
+                 ". Nothing was changed. Only they can change that setting.", capability]);
       return;
     case DshWritePolicyConfirm:
       break;

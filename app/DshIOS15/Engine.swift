@@ -59,6 +59,7 @@ final class LegacyEngine: ObservableObject {
         setenv("DSH_IOS_DATA", EnginePaths.shared, 1)
         setenv("DSH_IOS_DOCUMENTS", EnginePaths.documents, 1)
 
+        DshNativePrepare()
         launched = true
         nodeRunning = true
         startingSince = Date()

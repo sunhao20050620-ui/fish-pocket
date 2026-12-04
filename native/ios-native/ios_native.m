@@ -17,6 +17,7 @@
 #import "DshNativeCapabilities.h"
 #import "DshNativeAudit.h"
 #import "eventkit_shared.h"
+#if !defined(DSH_IOS15_LEGACY)
 // alarm, weather, browser, call and deskpet are the capabilities implemented in Swift (AlarmKit
 // and WeatherKit have no ObjC surface; the browser, the voice call and the desk pets are the
 // app's), so their declarations live with their bridges, not in the shared header the other
@@ -26,6 +27,7 @@
 #import "DshBrowserBridge.h"
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
+#endif
 #import <node_api.h>
 
 /// A capability may put a one-line account of what it did under this key. The
@@ -74,11 +76,14 @@ typedef struct {
 // write in the sense this policy is about.
 static const dsh_capability CAPABILITIES[] = {
   {"device",   dsh_native_device,   {"info", NULL}, NULL, {NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   {"notify",   dsh_native_notify,   {"schedule", "cancel", "pending", NULL}, "notifications", {NULL}, false},
+#endif
   {"calendar", dsh_native_calendar, {"list", "calendars", "create", "update", "delete", NULL}, "calendar",
    {"create", "update", "delete", NULL}, false},
   {"reminders", dsh_native_reminders, {"list", "create", "complete", "delete", NULL}, "reminders",
    {"create", "complete", "delete", NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // `open` leaves the app, so it reaches no user data of ours and needs no
   // permission — what it needs instead is a scheme allowlist, in caps_open.m.
   {"open",     dsh_native_open,     {"url", NULL}, NULL, {NULL}, false},
@@ -90,6 +95,7 @@ static const dsh_capability CAPABILITIES[] = {
   // Its one risky argument is the path, and that goes through the engine's own
   // filesystem view, so it reaches nothing `fs` could not already open.
   {"vision",   dsh_native_vision,   {"text", "barcodes", "classify", "faces", NULL}, NULL, {NULL}, false},
+#endif
   // iOS asks for no up-front grant to read the clipboard, but it raises a
   // banner on every read, and what someone copied last is often the most
   // sensitive thing on their phone. So it is gated like the rest: the user
@@ -99,6 +105,7 @@ static const dsh_capability CAPABILITIES[] = {
   // Apple's servers and cost the user nothing, but they live here because that
   // is where a caller looks for them.
   {"location", dsh_native_location,  {"current", "geocode", "reverse", NULL}, "location", {NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // Transcribes a file that already exists. No microphone and no recording, so
   // the only permission is speech recognition itself — which is why the
   // permission here is named for the permission, not for the capability.
@@ -112,6 +119,7 @@ static const dsh_capability CAPABILITIES[] = {
   // policy. Reads do not: seeing that a light is on is not changing it.
   {"homekit",  dsh_native_homekit,  {"list", "get", "set", "scenes", "trigger", NULL}, "homekit",
    {"set", "trigger", NULL}, false},
+#endif
   // Metadata and an export to a file the engine can see, so a receipt can go to
   // `vision` without leaving the phone — and the writes that organising a
   // library takes, under the write policy. Deleting also gets iOS's own sheet.
@@ -120,16 +128,19 @@ static const dsh_capability CAPABILITIES[] = {
     "createAlbum", "renameAlbum", "deleteAlbum", "addToAlbum", "removeFromAlbum", NULL}, "photos",
    {"save", "delete", "favorite", "hide", "createAlbum", "renameAlbum", "deleteAlbum", "addToAlbum",
     "removeFromAlbum", NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // iOS 26+ only, and implemented in Swift behind DshAlarmBridge.h: AlarmKit's
   // whole surface is Swift generics and async sequences. An alarm rings through
   // silent mode, which is why it is a separate capability from `notify` rather
   // than an option on it.
   {"alarm",    dsh_native_alarm,    {"list", "create", "cancel", NULL}, "alarm",
    {"create", "cancel", NULL}, false},
+#endif
   // Read only: nothing here creates, edits or deletes a contact. The caller
   // names the field it is searching (name, phone or email) and gets every
   // match back — which "Zhang" was meant is for the model to ask (§4.5).
   {"contacts", dsh_native_contacts, {"search", "get", NULL}, "contacts", {NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // Prefills Apple's own mail or message sheet; the user's tap on Send is the
   // only thing that sends. So there is no permission, no write policy and
   // nothing to audit: nothing leaves the phone on the caller's word alone.
@@ -160,6 +171,7 @@ static const dsh_capability CAPABILITIES[] = {
   // the agent wrote, switch to one. Only this app's own pet list, which the user
   // manages in the desk pet settings. Swift behind DshDeskPetBridge.h.
   {"deskpet",  dsh_native_deskpet, {"list", "add", "use", "keyboard", NULL}, NULL, {NULL}, false},
+#endif
 };
 static const size_t CAPABILITY_COUNT = sizeof(CAPABILITIES) / sizeof(CAPABILITIES[0]);
 
@@ -283,24 +295,26 @@ void DshNativeRequestPermission(NSString *permission, void (^done)(BOOL granted,
     DshEventKitGrantAccess(EKEntityTypeEvent, nil, reply);
   } else if ([permission isEqualToString:@"reminders"]) {
     DshEventKitGrantAccess(EKEntityTypeReminder, nil, reply);
-  } else if ([permission isEqualToString:@"notifications"]) {
-    DshNotifyGrantAccess(reply);
   } else if ([permission isEqualToString:@"location"]) {
     DshLocationGrantAccess(reply);
+  } else if ([permission isEqualToString:@"photos"]) {
+    DshPhotosGrantAccess(reply);
+  } else if ([permission isEqualToString:@"contacts"]) {
+    DshContactsGrantAccess(reply);
+#if !defined(DSH_IOS15_LEGACY)
+  } else if ([permission isEqualToString:@"notifications"]) {
+    DshNotifyGrantAccess(reply);
   } else if ([permission isEqualToString:@"speech"]) {
     DshTranscribeGrantAccess(reply);
   } else if ([permission isEqualToString:@"health"]) {
     DshHealthGrantAccess(reply);
   } else if ([permission isEqualToString:@"homekit"]) {
     DshHomeKitGrantAccess(reply);
-  } else if ([permission isEqualToString:@"photos"]) {
-    DshPhotosGrantAccess(reply);
   } else if ([permission isEqualToString:@"alarm"]) {
     DshAlarmGrantAccess(reply);
-  } else if ([permission isEqualToString:@"contacts"]) {
-    DshContactsGrantAccess(reply);
   } else if ([permission isEqualToString:@"music"]) {
     DshMusicGrantAccess(reply);
+#endif
   } else {
     // In the table, but nothing here knows how to ask for it: a capability was
     // added with a new `systemPermission` and this function was not extended.
@@ -496,8 +510,8 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
     finish(call, nil,
            [NSString stringWithFormat:
             @"the user has not switched '%@' on for this app yet. Nothing was read or changed. Tell "
-             "them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-             "tab (in the sidebar on an iPad before iOS 18) — only they can do it.", capabilityName]);
+             "them they can turn it on themselves under " DSH_NATIVE_SETTINGS_PATH
+             " — only they can do it.", capabilityName]);
     return promise;
   }
 

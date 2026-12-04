@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the bundled NodeMobile engine and chat page on a clean iPhone simulator.
+# Exercise the bundled NodeMobile engine, device bridge, and chat page on a clean simulator.
 set -euo pipefail
 
 app="${1:?usage: ios15-sim-smoke.sh <app bundle> <diagnostics directory>}"
@@ -62,9 +62,55 @@ xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b 2>&1 | tee "$out/boot.log"
 xcrun simctl status_bar "$device" override --time '09:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100 || true
 xcrun simctl install "$device" "$app"
-xcrun simctl launch "$device" "$bundle" 2>&1 | tee "$out/launch.log"
+SIMCTL_CHILD_DSH_IOS_DEBUG=1 xcrun simctl launch "$device" "$bundle" 2>&1 | tee "$out/launch.log"
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)
 state="$container/Library/Caches/FishPocket-startup.json"
+
+verify_device_bridge() {
+  local inbox="$container/Library/Application Support/dsh-ios/root/home/dsh/.ios/debug"
+  local result="$inbox/device-smoke.mjs.out"
+
+  mkdir -p "$inbox"
+  cat > "$inbox/device-smoke.tmp" <<'NODE'
+import assert from 'node:assert/strict';
+import { capabilities, invoke } from '/opt/dsh/nodejs-project/plugins/ios-native/binding.mjs';
+import { COMMANDS } from '/opt/dsh/nodejs-project/runtime/shell.mjs';
+
+export default async function verifyDeviceBridge() {
+  const catalog = capabilities();
+  assert.ok(catalog, 'The worker could not load dsh_ios_native');
+  assert.ok(COMMANDS.has('device'), 'The shell did not register the device command');
+  const required = {
+    device: 'info', calendar: 'list', reminders: 'list', photos: 'list',
+    location: 'current', contacts: 'search', clipboard: 'get',
+  };
+  for (const [capability, operation] of Object.entries(required)) {
+    assert.ok(catalog[capability]?.includes(operation), `Missing ${capability}.${operation}`);
+  }
+
+  const info = await invoke('device', 'info');
+  assert.match(info.model, /iPhone/);
+  assert.match(info.systemVersion, /^\d+\.\d+/);
+  return 'device bridge verified';
+}
+NODE
+  mv "$inbox/device-smoke.tmp" "$inbox/device-smoke.mjs"
+
+  for ((attempt = 0; attempt < 20; attempt++)); do
+    if [[ -s "$result" ]]; then
+      cp "$result" "$out/device-bridge.txt"
+      if grep -Fxq "'device bridge verified'" "$out/device-bridge.txt"; then
+        echo "Fish Pocket registered the device command and read device info."
+        return 0
+      fi
+      cat "$out/device-bridge.txt" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  echo "Timed out waiting for the native device bridge probe." >&2
+  return 1
+}
 
 # The engine can recover after publishing chat-failed. Wait for the rendered
 # input and model selector within the full startup window.
@@ -74,6 +120,7 @@ for ((attempt = 0; attempt < 45; attempt++)); do
   stage=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stage)' "$state")
   if [[ "$stage" == chat-ready ]]; then
     echo "Fish Pocket rendered the chat screen."
+    verify_device_bridge
     exit 0
   fi
 done

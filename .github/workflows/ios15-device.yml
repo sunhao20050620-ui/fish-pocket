@@ -6,7 +6,9 @@ on:
     branches: [ios15]
     paths:
       - .github/workflows/ios15-device.yml
+      - app/project.yml
       - app/DshIOS15/**
+      - native/ios-native/**
       - scripts/prepare-ios15-web.mjs
       - scripts/ios15-menu-position.mjs
       - scripts/ios15-thinking-style.mjs

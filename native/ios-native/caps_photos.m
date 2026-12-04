@@ -50,8 +50,8 @@ static NSString *const kDeniedMessage =
 
 static NSString *const kNotEnabledMessage =
     @"the user has not switched photo access on for this app yet. Nothing was read. Tell them they "
-     "can turn it on themselves under Device capabilities in Connectors on the app's Explore tab (in the sidebar on an iPad before iOS 18) — only "
-     "they can grant it, and iOS asks once per app, so the app will not ask on its own.";
+     "can turn it on themselves under " DSH_NATIVE_SETTINGS_PATH
+     " — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
 
 /// Said out loud on every limited reply. Without it each count in this file
 /// reads as a fact about the user's photos when it is a fact about the few they

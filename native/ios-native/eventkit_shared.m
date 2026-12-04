@@ -34,31 +34,39 @@ NSString *DshISO8601(NSDate *date) {
 /// translated and a quoted title here would drift from the one on screen.
 static NSString *const kNotEnabledMessage =
     @"the user has not switched this capability on for this app yet. Nothing was read or changed. "
-     "Tell them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-     "tab (in the sidebar on an iPad before iOS 18) — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
+     "Tell them they can turn it on themselves under " DSH_NATIVE_SETTINGS_PATH
+     " — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
 
 /// Shared tail of both entry points: iOS answered, so turn that answer into
 /// either a go-ahead or a sentence the agent can read out.
 static void settle(EKAuthorizationStatus status, BOOL writeOnlyIsEnough, NSString *deniedMessage,
                    void (^next)(BOOL granted, NSString *error), BOOL *resolved) {
   *resolved = YES;
-  switch (status) {
-    case EKAuthorizationStatusFullAccess:
-      next(YES, nil);
-      return;
-    case EKAuthorizationStatusDenied:
-    case EKAuthorizationStatusRestricted:
-      next(NO, deniedMessage);
-      return;
-    case EKAuthorizationStatusWriteOnly:
-      // Events only; iOS has no add-only tier for reminders. Adding is all this
-      // tier can do — it cannot read back even what it just wrote (§4.0).
+  // The pre-iOS 17 grant covers reading and writing, like Full Access.
+  BOOL fullAccess;
+  if (@available(iOS 17.0, *)) {
+    fullAccess = status == EKAuthorizationStatusFullAccess;
+    if (status == EKAuthorizationStatusWriteOnly) {
+      // Events only. This grant cannot read back even what it just wrote.
       if (writeOnlyIsEnough) {
         next(YES, nil);
       } else {
         next(NO, @"this app has add-only access, which cannot read. Reading needs Full Access, "
                   "which the user can switch on in Settings > Privacy & Security");
       }
+      return;
+    }
+  } else {
+    fullAccess = status == EKAuthorizationStatusAuthorized;
+  }
+  if (fullAccess) {
+    next(YES, nil);
+    return;
+  }
+  switch (status) {
+    case EKAuthorizationStatusDenied:
+    case EKAuthorizationStatusRestricted:
+      next(NO, deniedMessage);
       return;
     case EKAuthorizationStatusNotDetermined:
     default:
@@ -104,10 +112,14 @@ void DshEventKitGrantAccess(EKEntityType type, NSString *deniedMessage,
     }
   };
   dsh_native_on_main(^{
-    if (type == EKEntityTypeReminder) {
-      [DshEventStore() requestFullAccessToRemindersWithCompletion:granted];
+    if (@available(iOS 17.0, *)) {
+      if (type == EKEntityTypeReminder) {
+        [DshEventStore() requestFullAccessToRemindersWithCompletion:granted];
+      } else {
+        [DshEventStore() requestFullAccessToEventsWithCompletion:granted];
+      }
     } else {
-      [DshEventStore() requestFullAccessToEventsWithCompletion:granted];
+      [DshEventStore() requestAccessToEntityType:type completion:granted];
     }
   });
 }
