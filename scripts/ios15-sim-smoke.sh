@@ -66,23 +66,20 @@ xcrun simctl launch "$device" "$bundle" 2>&1 | tee "$out/launch.log"
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)
 state="$container/Library/Caches/FishPocket-startup.json"
 
-# Navigation can finish while JavaScript still leaves a blank page. The app
-# publishes chat-ready after checking the rendered input and model selector.
-for ((attempt = 0; attempt < 25; attempt++)); do
+# The engine can recover after publishing chat-failed. Wait for the rendered
+# input and model selector within the full startup window.
+for ((attempt = 0; attempt < 45; attempt++)); do
   sleep 3
   [[ -f "$state" ]] || continue
   stage=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).stage)' "$state")
-  case "$stage" in
-    chat-ready)
-      echo "Fish Pocket rendered the chat screen."
-      exit 0
-      ;;
-    chat-failed)
-      cat "$state"
-      printf '\n'
-      exit 1
-      ;;
-  esac
+  if [[ "$stage" == chat-ready ]]; then
+    echo "Fish Pocket rendered the chat screen."
+    exit 0
+  fi
 done
+if [[ -f "$state" ]]; then
+  cat "$state"
+  printf '\n'
+fi
 echo "Timed out waiting for Fish Pocket to render the chat screen." >&2
 exit 1
