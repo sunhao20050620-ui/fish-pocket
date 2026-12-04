@@ -8,7 +8,7 @@
 #import <Foundation/Foundation.h>
 
 #if defined(DSH_IOS15_LEGACY)
-#define DSH_NATIVE_SETTINGS_PATH "Device Capabilities in the app's Settings"
+#define DSH_NATIVE_SETTINGS_PATH "Device Capabilities (本机能力) at the top of the app"
 #else
 #define DSH_NATIVE_SETTINGS_PATH "Device capabilities in Connectors on the app's Explore tab (in the sidebar on an iPad before iOS 18)"
 #endif

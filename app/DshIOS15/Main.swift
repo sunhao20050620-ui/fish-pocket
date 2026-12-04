@@ -27,7 +27,6 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private static let log = Logger(subsystem: "com.wsw.dsh-ios.legacy15", category: "startup")
     private static let startupHandler = "fishPocketStartup"
     private static let deepSeekLoginHandler = "fishPocketDeepSeekLogin"
-    private static let nativeSettingsHandler = "fishPocketNativeSettings"
 
     private let engine = LegacyEngine.shared
     private let overlay = UIView()
@@ -40,7 +39,6 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         let messages = WebMessages(owner: self)
         scripts.add(messages, name: Self.startupHandler)
         scripts.add(messages, name: Self.deepSeekLoginHandler)
-        scripts.add(messages, name: Self.nativeSettingsHandler)
         return WKWebView(frame: .zero, configuration: configuration)
     }()
     private var observation: AnyCancellable?
@@ -69,6 +67,15 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         overlay.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(overlay)
 
+        let nativeSettings = UIButton(type: .system)
+        var nativeSettingsStyle = UIButton.Configuration.plain()
+        nativeSettingsStyle.title = "本机能力"
+        nativeSettings.configuration = nativeSettingsStyle
+        nativeSettings.accessibilityIdentifier = "fish-pocket-native-settings"
+        nativeSettings.addTarget(self, action: #selector(openNativeSettings), for: .touchUpInside)
+        nativeSettings.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(nativeSettings)
+
         status.textAlignment = .center
         status.numberOfLines = 0
         status.font = .preferredFont(forTextStyle: .body)
@@ -87,11 +94,14 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         let safeArea = overlay.safeAreaLayoutGuide
         let webArea = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: webArea.topAnchor),
+            nativeSettings.topAnchor.constraint(equalTo: webArea.topAnchor),
+            nativeSettings.trailingAnchor.constraint(equalTo: webArea.trailingAnchor, constant: -8),
+            nativeSettings.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            webView.topAnchor.constraint(equalTo: nativeSettings.bottomAnchor),
             webView.bottomAnchor.constraint(equalTo: webArea.bottomAnchor),
             webView.leadingAnchor.constraint(equalTo: webArea.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: webArea.trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: view.topAnchor),
+            overlay.topAnchor.constraint(equalTo: nativeSettings.bottomAnchor),
             overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -142,9 +152,6 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: Self.startupJavaScript(id: id), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         scripts.addUserScript(WKUserScript(source: compatibility, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        scripts.addUserScript(WKUserScript(
-            source: Self.nativeSettingsJavaScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true
-        ))
         recordStartup("page-loading")
         Self.log.info("chat-loading")
         showStatus("正在打开会话…", busy: true)
@@ -376,38 +383,12 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         return true
     }
 
-    private func openNativeSettings() {
-        guard viewIfLoaded?.window != nil, overlay.isHidden, presentedViewController == nil else { return }
+    @objc private func openNativeSettings() {
+        guard viewIfLoaded?.window != nil, presentedViewController == nil else { return }
         let settings = UIHostingController(rootView: LegacyNativeCapabilitiesView())
         settings.modalPresentationStyle = .formSheet
         present(settings, animated: true)
     }
-
-    private static let nativeSettingsJavaScript = """
-    (function () {
-        const channel = window.webkit.messageHandlers.\(nativeSettingsHandler);
-        function addButton() {
-            const nav = document.querySelector('[data-shortcut-modal="settings"] > nav > div');
-            if (!nav || nav.querySelector('[data-fish-pocket-native-settings]')) return;
-            const existing = nav.querySelector('button:not([aria-current])');
-            if (!existing) return;
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = existing.className;
-            button.dataset.fishPocketNativeSettings = '';
-            const label = document.createElement('span');
-            label.className = existing.lastElementChild?.className || '';
-            label.textContent = '本机能力';
-            button.append(label);
-            button.addEventListener('click', (event) => {
-                if (event.isTrusted) channel.postMessage('open');
-            });
-            nav.prepend(button);
-        }
-        new MutationObserver(addButton).observe(document.body, { childList: true });
-        addButton();
-    })();
-    """
 
     @MainActor
     private final class WebMessages: NSObject, WKScriptMessageHandler {
@@ -421,11 +402,6 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
             if message.name == LegacyViewController.deepSeekLoginHandler {
                 guard let address = message.body as? String, let loginURL = URL(string: address) else { return }
                 _ = owner.openDeepSeekLogin(loginURL)
-                return
-            }
-            if message.name == LegacyViewController.nativeSettingsHandler {
-                guard message.body as? String == "open" else { return }
-                owner.openNativeSettings()
                 return
             }
             guard message.name == LegacyViewController.startupHandler, let startupID = owner.startupID,
