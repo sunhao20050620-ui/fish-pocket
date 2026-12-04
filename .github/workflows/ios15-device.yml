@@ -4,7 +4,10 @@ name: Fish Pocket iOS 15 IPA
 on:
   push:
     branches: [ios15]
-    paths: [.github/workflows/ios15-device.yml]
+    paths:
+      - .github/workflows/ios15-device.yml
+      - app/DshIOS15/**
+      - scripts/prepare-ios15-web.mjs
   workflow_dispatch:
 
 permissions:

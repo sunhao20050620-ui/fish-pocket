@@ -197,6 +197,33 @@ function patchLookbehind(file, source) {
   return source;
 }
 
+function patchDeepSeekLogin(file, source) {
+  if (file !== '@deepseek-ai/dsh-client-ui-settings-account/lib/client.js') return source;
+
+  // WKWebView cannot keep the browser client's preopened tab. Let the iOS
+  // host open the authorization URL when the account service returns it.
+  const handler = 'window.webkit?.messageHandlers?.fishPocketDeepSeekLogin';
+  const navigatePopup = /this\.popup&&!this\.popup\.closed&&this\.popup\.location\.replace\(this\.destination\((\w+)\.authorizeUrl\)\)/g;
+  source = replaceMatches(source, navigatePopup, 'this.openAuthorization($1.authorizeUrl)', 1, file);
+  const begin = /begin\(\)\{this\.dispose\(\),this\.popup=window\.open\("about:blank","_blank"\),this\.popup&&\(this\.popup\.opener=null\)\}/g;
+  return replaceMatches(source, begin, `
+    begin() {
+      this.dispose();
+      if (typeof ${handler}?.postMessage === 'function') return;
+      this.popup = window.open('about:blank', '_blank');
+      if (this.popup) this.popup.opener = null;
+    }
+    openAuthorization(authorizeUrl) {
+      const handler = ${handler};
+      if (typeof handler?.postMessage === 'function') {
+        try { handler.postMessage(this.destination(authorizeUrl)); } catch {}
+      } else if (this.popup && !this.popup.closed) {
+        this.popup.location.replace(this.destination(authorizeUrl));
+      }
+    }
+  `, 1, file);
+}
+
 // Transpile each module in place so the packaged entry points and chunk links still resolve.
 for (const { file, format } of files) {
   const sourcefile = path.relative(modules, file).split(path.sep).join('/');
@@ -210,7 +237,8 @@ for (const { file, format } of files) {
   });
   const warnings = await esbuild.formatMessages(result.warnings, { kind: 'warning' });
   for (const warning of warnings) console.warn(warning);
-  await writeFile(file, patchLookbehind(sourcefile, result.code));
+  const compatibleSource = patchLookbehind(sourcefile, result.code);
+  await writeFile(file, patchDeepSeekLogin(sourcefile, compatibleSource));
 }
 
 console.log(`Prepared ${files.length} frontend modules for Safari 15.2.`);

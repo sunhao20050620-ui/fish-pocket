@@ -1,5 +1,6 @@
 import Combine
 import OSLog
+import SafariServices
 import UIKit
 import WebKit
 
@@ -24,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 private final class LegacyViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private static let log = Logger(subsystem: "com.wsw.dsh-ios.legacy15", category: "startup")
     private static let startupHandler = "fishPocketStartup"
+    private static let deepSeekLoginHandler = "fishPocketDeepSeekLogin"
 
     private let engine = LegacyEngine.shared
     private let overlay = UIView()
@@ -33,7 +35,9 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
         let scripts = configuration.userContentController
-        scripts.add(StartupMessages(owner: self), name: Self.startupHandler)
+        let messages = WebMessages(owner: self)
+        scripts.add(messages, name: Self.startupHandler)
+        scripts.add(messages, name: Self.deepSeekLoginHandler)
         return WKWebView(frame: .zero, configuration: configuration)
     }()
     private var observation: AnyCancellable?
@@ -223,7 +227,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
             return decisionHandler(.allow)
         }
         if action.navigationType == .linkActivated, ["http", "https"].contains(url.scheme ?? "") {
-            UIApplication.shared.open(url)
+            if !openDeepSeekLogin(url) { UIApplication.shared.open(url) }
         }
         decisionHandler(.cancel)
     }
@@ -247,21 +251,44 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         for action: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if action.targetFrame == nil, let url = action.request.url, isEnginePage(url) {
-            webView.load(action.request)
+        if action.targetFrame == nil, let url = action.request.url {
+            if isEnginePage(url) {
+                webView.load(action.request)
+            } else if action.navigationType == .linkActivated {
+                _ = openDeepSeekLogin(url)
+            }
         }
         return nil
     }
 
+    private func openDeepSeekLogin(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.host == "platform.deepseek.com",
+              url.port == nil || url.port == 443, url.user == nil, url.password == nil,
+              url.path == "/dsh/authorize", url.fragment == nil else { return false }
+        if viewIfLoaded?.window != nil, presentedViewController == nil {
+            // Keep the local OAuth listener active while Safari handles the account page.
+            let browser = SFSafariViewController(url: url)
+            browser.modalPresentationStyle = .pageSheet
+            present(browser, animated: true)
+        }
+        return true
+    }
+
     @MainActor
-    private final class StartupMessages: NSObject, WKScriptMessageHandler {
+    private final class WebMessages: NSObject, WKScriptMessageHandler {
         weak var owner: LegacyViewController?
 
         init(owner: LegacyViewController) { self.owner = owner }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let owner, let startupID = owner.startupID, message.frameInfo.isMainFrame,
-                  let url = message.frameInfo.request.url, owner.isEnginePage(url),
+            guard let owner, message.frameInfo.isMainFrame,
+                  let url = message.frameInfo.request.url, owner.isEnginePage(url) else { return }
+            if message.name == LegacyViewController.deepSeekLoginHandler {
+                guard let address = message.body as? String, let loginURL = URL(string: address) else { return }
+                _ = owner.openDeepSeekLogin(loginURL)
+                return
+            }
+            guard message.name == LegacyViewController.startupHandler, let startupID = owner.startupID,
                   let fields = message.body as? [String: String], fields["id"] == startupID,
                   let name = fields["event"], let event = StartupEvent(rawValue: name) else { return }
             owner.receiveStartupEvent(event)
