@@ -372,10 +372,8 @@ static NSString *copy_selected_folder(NSURL *source, NSURL *stagedFolder) {
         return;
       }
 
-      NSFileHandle *input = [NSFileHandle fileHandleForReadingFromURL:readingURL error:NULL];
-      if (input == nil) return;
-      // Foundation opens the real picker URL. Child lookups then use only descriptors
-      // and entry names, independent of how the engine maps absolute paths.
+      int input = open_picked_directory(readingURL.fileSystemRepresentation);
+      if (input < 0) return;
       int output = open(stagedFolder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
       if (output < 0) {
         result = DshFolderUnwritable;
@@ -385,10 +383,10 @@ static NSString *copy_selected_folder(NSURL *source, NSURL *stagedFolder) {
           .entriesLeft = 10000,
           .depthLimit = 32,
         };
-        result = copy_folder_contents(input.fileDescriptor, output, 0, &budget);
+        result = copy_folder_contents(input, output, 0, &budget);
         close(output);
       }
-      [input closeAndReturnError:NULL];
+      close(input);
     }];
     return folder_copy_error(coordinationError == nil ? result : DshFolderUnreadable);
   } @finally {

@@ -17,14 +17,13 @@ static NSURL *make_directory(NSURL *parent, NSString *name) {
 }
 
 static DshFolderCopyResult copy_folder(NSURL *source, NSURL *destination, DshFolderCopyBudget budget) {
-  // As in the app, Foundation opens the directory before copying via the descriptor.
-  NSFileHandle *input = [NSFileHandle fileHandleForReadingFromURL:source error:NULL];
-  require(input != nil, @"open source directory");
+  int input = open_picked_directory(source.fileSystemRepresentation);
+  require(input >= 0, @"open source directory");
   int output = open(destination.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
   require(output >= 0, @"open destination directory");
-  DshFolderCopyResult result = copy_folder_contents(input.fileDescriptor, output, 0, &budget);
+  DshFolderCopyResult result = copy_folder_contents(input, output, 0, &budget);
   close(output);
-  [input closeAndReturnError:NULL];
+  close(input);
   return result;
 }
 
@@ -38,6 +37,15 @@ int main(void) {
       NSURL *original = [nested URLByAppendingPathComponent:@"example.txt"];
       NSData *content = [@"the selected file\n" dataUsingEncoding:NSUTF8StringEncoding];
       require([content writeToURL:original options:0 error:NULL], @"write test fixture");
+      require(open_picked_directory(original.fileSystemRepresentation) < 0, @"refuse a regular file as the selected folder");
+      NSURL *sourceLink = [root URLByAppendingPathComponent:@"linked-source"];
+      require(symlink(source.fileSystemRepresentation, sourceLink.fileSystemRepresentation) == 0,
+              @"create a symbolic link to the source directory");
+      require(open_picked_directory(sourceLink.fileSystemRepresentation) < 0,
+              @"refuse a symbolic link as the selected folder");
+      NSString *sourceLinkWithSlash = [sourceLink.path stringByAppendingString:@"/"];
+      require(open_picked_directory(sourceLinkWithSlash.UTF8String) < 0,
+              @"refuse a symbolic link followed by a separator");
 
       DshFolderCopyBudget budget = { .bytesLeft = content.length, .entriesLeft = 3, .depthLimit = 2 };
       NSURL *success = make_directory(root, @"success");

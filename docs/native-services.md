@@ -137,7 +137,7 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 |---|---|---|---|
 | `contacts` | `search` `get` | 通讯录 | 无 |
 | `compose` | `mail` `message` | 无 | 无（发送键是用户按的） |
-| `files` | `pick` `export` | 无 | 无（保存位置是用户选的） |
+| `files` | `pick` `pick-folder` `export` | 无 | 无（来源和保存位置由用户选择） |
 | `music` | `search` `playlists` `now` `play` `pause` `next` `previous` | 媒体与 Apple Music | `play` `pause` `next` `previous` |
 | `weather` | `current` `hourly` `daily` | 无 | 无 |
 
@@ -192,23 +192,24 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 
 #### files：从「文件」App 取文件、把文件交还给用户
 
-**做什么。** 两个操作，都靠系统文件选择器（`UIDocumentPickerViewController`）完成：
+三个操作都用系统文件选择器（`UIDocumentPickerViewController`）。
 
 - `pick`：弹出选择器，用户选中的文件被放进引擎文件系统的 `/home/dsh/.ios/files/<yyyyMMdd-HHmmss>/<原文件名>`，返回 `{files: [{path, name, bytes, type}], cancelled: false}`。`types` 可以写 UTI 或扩展名，不传就是任意文件；`multiple` 允许多选。用户关掉选择器返回 `{files: [], cancelled: true}`，这是正常结果，不是错误。
+- `pick-folder` 让用户选一个「文件」可访问的目录，在临时授权期间复制到 `/home/dsh/.ios/files/<UUID>/<原目录名>`。返回目录副本路径及 `directory: true`。最多 10,000 项、1 GiB、32 层子目录。发现符号链接、特殊文件或超过限制时，清理尚未交付的副本。
 - `export`：把引擎里的文件或目录（`paths`）交给选择器，由用户选保存位置。返回 `{saved: true, count}`，取消时 `{saved: false}`。
 
 **为什么没有系统权限、没有开关、也不走写入策略。** 选择器跑在系统进程里，App 在用户点选之前看不到任何文件，点选之后也只看到被选中的那几个。每次调用都必然停在系统界面上等用户操作，智能体按不了里面的按钮，所以选择器本身就是授权。再加一层开关或确认框，等于同一件事问两遍。`export` 也只会写到用户当场选的位置，因此不算 `writeOps`，也不带 `auditSummary`。
 
 **故意不做的。**
 
-- **不授予「活的文件夹」。** 这一版只有「拷进来」和「拷出去」。让引擎直接读写 iCloud 云盘里的某个目录，需要 security-scoped bookmark，还需要 `native/root` 支持把容器外的目录挂进引擎的文件系统视图，现在没有这个接口。后果是：改了选进来的文件，原件不会变，要再 `export` 一次才回到用户手里。
+- **工作区副本。** 导入完成后释放目录授权。智能体通过工作区路径查找和编辑副本。用户可用 `export` 把结果保存到「文件」。
 - **不改名、不去重。** 每次 `pick` 用一个按秒命名的新目录，文件保持原名。同一次多选里出现同名文件时，后一个会失败并报出来，不会覆盖前一个。
 - **不猜类型。** `types` 里的字符串先当 UTI 查，再当扩展名查，只接受系统已声明的类型。系统不认识的扩展名（如 `jsonl`）会被拒绝，而不是生成动态类型。原因是 `image`、`spreadsheet` 这类误写也会得到一个动态类型，选择器打开后所有文件都是灰的，用户看不出为什么。被拒后调用方去掉 `types` 重试即可。
 - **不清理。** `/home/dsh/.ios/files` 下的文件留到有人删为止，和 `photos` 的导出目录一样。
 
 **维护时要知道的坑。**
 
-- 两个操作都用 `asCopy:YES`，不能改。`pick` 不带它拿到的是容器外的原件，路径不在引擎视图里，访问权也只属于本进程；`export` 不带它是**移动**，用户一保存，引擎工作区里的原件就没了。
+- `pick` 和 `export` 使用 `asCopy:YES`。`pick-folder` 使用 `asCopy:NO`，在原生侧协调读取并制作副本。
 - 因为是 `asCopy:YES`，回调里的 URL 已经是 App 临时目录里的副本，所以不需要 `startAccessingSecurityScopedResource`，放进引擎目录用的是移动而不是再拷一份（大视频不必占两份空间）。
 - 选择器是跨进程视图，可能不调用代理就消失。应答只结算一次：代理方法、桥的 `failure`、桥的 `gone` 三者之一。`answered` 在**进入代理方法时**就置位，因为 `gone` 触发时文件可能还在搬；`gone` 只在代理没应答时才报错，报的是「选择器在用户选择之前关闭了」，不说成用户取消（§4.3.2）。
 - 同一时刻只允许一个选择器，第二次调用直接拒绝。占位在 `present` 之前设置，在 `gone` 里释放。

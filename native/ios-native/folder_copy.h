@@ -2,8 +2,10 @@
 #define DSH_FOLDER_COPY_H
 
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -22,6 +24,39 @@ typedef struct {
   unsigned int entriesLeft;
   unsigned int depthLimit;
 } DshFolderCopyBudget;
+
+// Use only with the coordinated URL from the picker while its security scope is active.
+// The app's normal open() rebases absolute paths into the engine's filesystem view.
+static int open_picked_directory(const char *path) {
+  if (path == NULL || path[0] != '/') {
+    errno = EINVAL;
+    return -1;
+  }
+  char directory[PATH_MAX];
+  size_t length = strnlen(path, sizeof directory);
+  if (length == sizeof directory) {
+    errno = ENAMETOOLONG;
+    return -1;
+  }
+  // A trailing separator can make the kernel treat a symlink as an intermediate component.
+  while (length > 1 && path[length - 1] == '/') length--;
+  memcpy(directory, path, length);
+  directory[length] = '\0';
+
+  void *system = dlopen("/usr/lib/libSystem.B.dylib", RTLD_LAZY | RTLD_NOLOAD);
+  if (system == NULL) {
+    errno = ENOSYS;
+    return -1;
+  }
+  typedef int (*SystemOpen)(const char *, int, ...);
+  SystemOpen open_directory = (SystemOpen)dlsym(system, "open");
+  int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+  int descriptor = open_directory == NULL ? -1 : open_directory(directory, flags);
+  int failure = open_directory == NULL ? ENOSYS : errno;
+  dlclose(system);
+  if (descriptor < 0) errno = failure;
+  return descriptor;
+}
 
 static DshFolderCopyResult copy_folder_file(int source, int destination, const char *name,
                                             DshFolderCopyBudget *budget) {
