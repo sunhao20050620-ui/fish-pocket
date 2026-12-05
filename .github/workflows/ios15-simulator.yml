@@ -45,6 +45,9 @@ jobs:
             scripts/test-ios15-weather.m -o "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
           "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
 
+      - name: Test the iOS 15 attachment handoff
+        run: node --test scripts/test-ios15-share.mjs
+
       - name: Restore NodeMobile
         id: nodejs-mobile
         uses: actions/cache@v5
@@ -66,7 +69,7 @@ jobs:
 
       - name: Restore CPython and iOS 15 tool frameworks
         id: legacy-tools
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: |
             vendor/python/ios
@@ -82,6 +85,18 @@ jobs:
           scripts/fetch-python.sh
           scripts/build-libgit2.sh --ios15
           scripts/build-ffmpeg.sh --ios15
+
+      - name: Save iOS 15 tool frameworks
+        if: steps.legacy-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            vendor/python/ios
+            vendor/python/rooted
+            vendor/libgit2/ios15/Libgit2.xcframework
+            vendor/libgit2/ios15/ios-arm64/include
+            vendor/ffmpeg/ios15/FFmpeg.xcframework
+          key: ${{ steps.legacy-tools.outputs.cache-primary-key }}
 
       - name: Assemble the on-device engine
         run: scripts/build-engine.sh
