@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   smoke:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - name: Prepare diagnostics
@@ -34,7 +34,7 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app
+          sudo xcode-select -s /Applications/Xcode_26.6.app
           xcodebuild -version
           uname -m | grep -x arm64
           xcrun simctl list runtimes | tee "$SIM_ARTIFACTS/runtimes.txt"
@@ -77,7 +77,8 @@ jobs:
             vendor/libgit2/ios15/Libgit2.xcframework
             vendor/libgit2/ios15/ios-arm64/include
             vendor/ffmpeg/ios15/FFmpeg.xcframework
-          key: ios15-tools-${{ runner.arch }}-${{ hashFiles('scripts/fetch-python.sh', 'scripts/build-libgit2.sh', 'scripts/build-ffmpeg.sh', 'native/ffmpeg/**') }}
+          # The device job's Intel runner builds both arm64 target slices.
+          key: ios15-tools-X64-${{ hashFiles('scripts/fetch-python.sh', 'scripts/build-libgit2.sh', 'scripts/build-ffmpeg.sh', 'native/ffmpeg/**') }}
 
       - name: Prepare native tools for iOS 15
         if: steps.legacy-tools.outputs.cache-hit != 'true'

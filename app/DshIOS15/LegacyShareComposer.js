@@ -41,6 +41,8 @@
     transfer.setData('text/plain', text);
     const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer });
     if (!event.clipboardData) Object.defineProperty(event, 'clipboardData', { value: transfer });
+    // Lexical checks the clipboard items for files before reading the pasted text.
+    if (!event.clipboardData.items) Object.defineProperty(event.clipboardData, 'items', { value: [] });
     return !editor.dispatchEvent(event);
   }
 
@@ -84,9 +86,17 @@
       if (!picker || picker.disabled) return 'unavailable';
       const before = attachmentCount(card);
       const transfer = new DataTransfer();
-      for (const file of files) transfer.items.add(file);
-      picker.files = transfer.files;
-      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof transfer.items?.add === 'function') {
+        for (const file of files) transfer.items.add(file);
+        picker.files = transfer.files;
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        // Some WebKit 15 builds expose DataTransfer without mutable items. The composer's
+        // change handler synchronously reads the iterable and then resets the input.
+        Object.defineProperty(picker, 'files', { value: files, configurable: true });
+        try { picker.dispatchEvent(new Event('change', { bubbles: true })); }
+        finally { delete picker.files; }
+      }
       // The normal intake either adds the whole batch or refuses it. Check the rendered rail
       // so a locked draft, rejected format or exceeded model limit leaves the local draft intact.
       for (let retry = 0; retry < 12 && attachmentCount(card) < before + files.length; retry += 1) {

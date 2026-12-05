@@ -19,6 +19,8 @@ on:
       - scripts/build-libgit2.sh
       - scripts/fetch-python.sh
       - scripts/package-ios15.py
+      - scripts/test-ios15-weather.m
+      - scripts/test-ios15-share.mjs
       - scripts/prepare-ios15-web.mjs
       - scripts/ios15-menu-position.mjs
       - scripts/ios15-thinking-style.mjs
@@ -48,6 +50,13 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.6.app
           xcodebuild -version
+
+      - name: Test weather and attachment handoff
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation -framework CoreFoundation \
+            scripts/test-ios15-weather.m -o "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
+          "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
+          node --test scripts/test-ios15-share.mjs
 
       - name: Restore NodeMobile
         id: nodejs-mobile

@@ -147,7 +147,9 @@ private final class ShareExtensionModel: ObservableObject {
     }
 
     private nonisolated static func itemURL(_ item: NSSecureCoding) -> URL? {
-        (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+        if let url = item as? URL { return url }
+        if let string = item as? String, let url = URL(string: string), url.scheme != nil { return url }
+        return (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
     }
 }
 

@@ -70,7 +70,7 @@ static NSDate *weather_date(id value) {
   return [NSDate dateWithTimeIntervalSince1970:number.doubleValue];
 }
 
-static NSString *weather_stamp(id value, ISO8601DateFormatter *formatter) {
+static NSString *weather_stamp(id value, NSISO8601DateFormatter *formatter) {
   NSDate *date = weather_date(value);
   return date == nil ? nil : [formatter stringFromDate:date];
 }
@@ -100,7 +100,7 @@ static void add_condition(NSMutableDictionary *entry, id value) {
   entry[@"conditionDescription"] = descriptions[code];
 }
 
-static NSDictionary *weather_current(NSDictionary *values, ISO8601DateFormatter *formatter) {
+static NSDictionary *weather_current(NSDictionary *values, NSISO8601DateFormatter *formatter) {
   NSString *stamp = weather_stamp(values[@"time"], formatter);
   NSNumber *temperature = weather_number(values[@"temperature_2m"]);
   if (stamp == nil || temperature == nil) {
@@ -146,7 +146,7 @@ static void add_hourly_fields(NSMutableDictionary *entry, NSDictionary *columns,
 }
 
 static void add_daily_fields(NSMutableDictionary *entry, NSDictionary *columns, NSUInteger index,
-                             ISO8601DateFormatter *formatter) {
+                             NSISO8601DateFormatter *formatter) {
   entry[@"high"] = weather_number(column_value(columns, @"temperature_2m_max", index));
   entry[@"low"] = weather_number(column_value(columns, @"temperature_2m_min", index));
   entry[@"precipitationChance"] = weather_fraction(column_value(columns, @"precipitation_probability_max", index));
@@ -163,7 +163,7 @@ static void add_daily_fields(NSMutableDictionary *entry, NSDictionary *columns, 
 }
 
 static NSArray *weather_forecast(NSDictionary *columns, BOOL hourly,
-                                 ISO8601DateFormatter *formatter, NSTimeZone *localZone,
+                                 NSISO8601DateFormatter *formatter, NSTimeZone *localZone,
                                  NSTimeInterval serviceOffset) {
   NSArray *times = columns[@"time"];
   NSUInteger maxEntries = hourly ? kMaxHourlyForecastCount : kDailyForecastCount;
@@ -224,7 +224,7 @@ static NSDictionary *forecast_answer(NSData *data, NSString *section) {
   }
 
   // Current, hourly and solar event timestamps are already UTC instants.
-  ISO8601DateFormatter *formatter = [ISO8601DateFormatter new];
+  NSISO8601DateFormatter *formatter = [NSISO8601DateFormatter new];
   formatter.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
   NSMutableDictionary *answer = [@{
     @"timeZone": @"UTC",

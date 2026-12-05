@@ -6,19 +6,21 @@ import { runInNewContext } from 'node:vm';
 
 const source = await readFile(new URL('../app/DshIOS15/LegacyShareComposer.js', import.meta.url), 'utf8');
 
-function page({ limit = 20, acceptsText = true } = {}) {
+function page({ limit = 20, acceptsText = true, mutableTransfer = true } = {}) {
   const state = { draft: 'Existing draft: ', files: [], session: 'initial', pastes: 0, sends: 0 };
   const origin = 'http://127.0.0.1:8080';
   let rangeAtEnd = false;
-  const picker = {
+  const fileInput = {
+    get files() { return this.selectedFiles; },
+    set files(files) { this.selectedFiles = files; },
     disabled: false,
-    files: [],
     dispatchEvent(event) {
       assert.equal(event.type, 'change');
       if (this.files.length <= limit) state.files.push(...this.files);
-      this.files = [];
+      this.selectedFiles = [];
     },
   };
+  const picker = Object.assign(Object.create(fileInput), { selectedFiles: [] });
   const card = {
     closest(selector) {
       assert.equal(selector, '[data-conversation-session]');
@@ -37,6 +39,7 @@ function page({ limit = 20, acceptsText = true } = {}) {
     dispatchEvent(event) {
       assert.equal(event.type, 'paste');
       assert.equal(rangeAtEnd, true);
+      assert.equal(typeof event.clipboardData.items[Symbol.iterator], 'function');
       ++state.pastes;
       if (!acceptsText) return true;
       state.draft += event.clipboardData.getData('text/plain');
@@ -56,7 +59,7 @@ function page({ limit = 20, acceptsText = true } = {}) {
   class DataTransfer {
     files = [];
     text = new Map();
-    items = { add: file => this.files.push(file) };
+    items = mutableTransfer ? Object.assign([], { add: file => this.files.push(file) }) : undefined;
     setData(type, text) { this.text.set(type, text); }
     getData(type) { return this.text.get(type); }
   }
@@ -99,6 +102,17 @@ test('assembles an exact binary attachment and hands it to the composer file pic
   assert.equal(state.files[0].type, 'application/pdf');
   assert.deepEqual([...new Uint8Array(await state.files[0].arrayBuffer())], [0, 255, 17, 68]);
   assert.equal(state.sends, 0);
+});
+
+test('imports files and text when older WebKit does not expose DataTransfer items', async () => {
+  const { state, picker, call } = page({ mutableTransfer: false });
+  assert.equal(await call('start'), 'ok');
+  assert.equal(await call('file', { name: 'legacy.png', mediaType: 'image/png' }), 'ok');
+  assert.equal(await call('finish', { text: '旧版 WebKit\nhttps://example.com/' }), 'ok');
+  assert.equal(state.files[0].name, 'legacy.png');
+  assert.equal(state.draft, 'Existing draft: 旧版 WebKit\nhttps://example.com/');
+  assert.equal(Object.hasOwn(picker, 'files'), false);
+  assert.deepEqual(picker.files, []);
 });
 
 test('leaves a draft intact if the composer refuses its attachment batch', async () => {
