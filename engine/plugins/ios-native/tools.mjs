@@ -783,7 +783,7 @@ const transcribe = defineTool({
         'file: keep recognition on the phone. Defaults to true. Passing false sends the recording to '
         + 'Apple\'s servers, so ask the user first and tell them afterwards that it was uploaded.',
     },
-    punctuation: { type: 'boolean', description: 'file: let Apple punctuate the transcript; defaults to true' },
+    punctuation: { type: 'boolean', description: 'file: let Apple punctuate the transcript on iOS 16 or later; defaults to true. iOS 15 uses the system default' },
   },
   output: {
     schema: { type: 'json' },

@@ -495,6 +495,7 @@ targets:
     sources:
       - path: DshIOS15
       - path: DshIOS/EnginePaths.swift
+      - path: DshIOS/Native/NativeBridge.swift
       - path: DshIOS/Assets.xcassets
       - path: build/nodejs-project
         type: folder
@@ -518,6 +519,10 @@ targets:
           - caps_nlp.m
           - caps_maps.m
           - caps_vision.m
+          - caps_transcribe.m
+          - caps_compose.m
+          - caps_files.m
+          - caps_music.m
     dependencies:
       - target: DshRoot
       - framework: ../vendor/nodejs-mobile/rooted/NodeMobile.xcframework
@@ -527,12 +532,18 @@ targets:
       - sdk: WebKit.framework
       - sdk: UserNotifications.framework
       - sdk: EventKit.framework
+      - sdk: EventKitUI.framework
       - sdk: Photos.framework
       - sdk: CoreLocation.framework
       - sdk: Contacts.framework
       - sdk: NaturalLanguage.framework
       - sdk: MapKit.framework
       - sdk: Vision.framework
+      - sdk: AVFoundation.framework
+      - sdk: Speech.framework
+      - sdk: MessageUI.framework
+      - sdk: UniformTypeIdentifiers.framework
+      - sdk: MediaPlayer.framework
     info:
       path: DshIOS15/Info.plist
       properties:
@@ -548,6 +559,8 @@ targets:
         NSPhotoLibraryAddUsageDescription: 让智能体按你的要求把照片保存到相册。
         NSLocationWhenInUseUsageDescription: 让智能体按你的要求读取一次当前位置。位置可能随对话发送给你选择的模型服务商。
         NSContactsUsageDescription: 让智能体按你的要求查找联系人。相关内容可能随对话发送给你选择的模型服务商。
+        NSSpeechRecognitionUsageDescription: 让智能体在你要求时读出录音文件里说了什么。默认只在本机识别，录音不离开手机；只有在明确指定云端识别时，录音才会发送给 Apple 的服务器。为回答你的问题，转写出的文字会随对话发送给你选择的模型服务商。这项能力不录音，也不使用麦克风。
+        NSAppleMusicUsageDescription: 让智能体按你的要求在音乐资料库里找歌和歌单，并控制播放。为回答你的问题，歌曲和歌单的名称会随对话发送给你选择的模型服务商。
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:

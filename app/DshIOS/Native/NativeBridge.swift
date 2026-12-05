@@ -23,8 +23,10 @@ import SwiftUI
     /// 事件编辑器的 delegate 是 weak 的，而且一次只可能开一个，所以回调存在这里。
     /// 只在主线程上读写。
     private var editorCompletion: ((String?, String?, String?) -> Void)?
-    private weak var editorController: UIViewController?
+    private var editorController: EKEventEditViewController?
+    private var editorAnswer: (action: String, identifier: String?)?
     private var editorWatchdog: DispatchSourceTimer?
+    private weak var legacyWindow: UIWindow?
 
     private override init() { super.init() }
 
@@ -33,40 +35,68 @@ import SwiftUI
         DshNativeSetBridge(shared)
     }
 
-    /// 和 App 里另外几处一样的找法：优先前台场景，没有就退而求其次。
+    /// iOS 15 的 AppDelegate 自己持有窗口，不经 UIWindowScene。
+    static func install(window: UIWindow) {
+        shared.legacyWindow = window
+        install()
+    }
+
+    /// 旧版用登记的窗口，其他版本优先前台场景，没有就退而求其次。
     private static func topViewController() -> UIViewController? {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        guard var top = scene?.keyWindow?.rootViewController else { return nil }
+        let window: UIWindow?
+        if let legacyWindow = shared.legacyWindow {
+            guard legacyWindow.isKeyWindow, !legacyWindow.isHidden,
+                  UIApplication.shared.applicationState == .active else { return nil }
+            window = legacyWindow
+        } else {
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+            window = scene?.keyWindow
+        }
+        guard var top = window?.rootViewController else { return nil }
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+        guard top.viewIfLoaded?.window != nil, !top.isBeingDismissed else { return nil }
         return top
     }
 
-    /// 收尾，只做一次。代理回调和看门狗都走这里，谁先到算谁的。
-    private func finishEditor(action: String?, identifier: String?, error: String?) {
-        guard let completion = editorCompletion else { return }
+    /// 代理回调和看门狗都走这里，只收尾一次。已有代理答复时优先用它。
+    private func finishEditor(for controller: EKEventEditViewController, error: String?) {
+        guard editorController === controller, let completion = editorCompletion else { return }
+        let answer = editorAnswer
         editorCompletion = nil
         editorController = nil
+        editorAnswer = nil
         editorWatchdog?.cancel()
         editorWatchdog = nil
-        completion(action, identifier, error)
+        if let answer {
+            completion(answer.action, answer.identifier, nil)
+        } else {
+            completion(nil, nil, error)
+        }
     }
 
-    /// 盯着那个已经弹出来的界面。它还在窗口上就继续等人答复；窗口没了却没人
-    /// 答复，说明它是被收走的——那就替它收尾，别让调用方一直等。
+    /// 从请求上屏开始盯着界面。UIKit 可能拒绝 present 且不调 completion；
+    /// 上过屏的界面被收走时，也必须替调用方收尾。
+    /// finish 的参数是界面有没有成功上过屏。
     ///
     /// 用轮询而不是通知，是因为要盯的那个 controller 是远端视图的代理，它的生命
     ///周期不归我们管，没有一个可靠的「它被收走了」事件可以订阅。
-    private func watchForSilentDismissal(of controller: UIViewController,
-                                         finish: @escaping () -> Void) -> DispatchSourceTimer {
+    private func watchPresentation(of controller: UIViewController,
+                                   presentationCompleted: @escaping () -> Bool,
+                                   finish: @escaping (Bool) -> Void) -> DispatchSourceTimer {
+        let deadline = DispatchTime.now() + 3
+        var shown = false
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 0.5, repeating: 0.5)
         timer.setEventHandler { [weak controller] in
-            // 刚 present 完还没上屏的那一拍不算，所以看的是「上过屏之后没了」。
-            guard let controller else { finish(); return }
-            if controller.viewIfLoaded?.window == nil && controller.presentingViewController == nil {
-                finish()
+            let visible = controller?.viewIfLoaded?.window != nil
+            let attached = controller?.presentingViewController != nil
+            if visible || presentationCompleted() { shown = true }
+            if shown {
+                if !visible && !attached { finish(true) }
+            } else if DispatchTime.now() >= deadline {
+                if attached { controller?.dismiss(animated: false) }
+                finish(false)
             }
         }
         timer.resume()
@@ -166,15 +196,18 @@ extension NativeBridge: DshNativeBridging {
             controller.editViewDelegate = self
             self.editorCompletion = completion
             self.editorController = controller
-            presenter.present(controller, animated: true) { [weak self, weak controller] in
+            var presentationCompleted = false
+            self.editorWatchdog = self.watchPresentation(
+                of: controller, presentationCompleted: { presentationCompleted }
+            ) { [weak self, weak controller] shown in
                 guard let self, let controller else { return }
-                self.editorWatchdog = self.watchForSilentDismissal(of: controller) { [weak self] in
-                    self?.finishEditor(
-                        action: nil, identifier: nil,
-                        // 说实话：不是用户取消的，是界面没了。模型会把这句读给用户。
-                        error: "the event editor closed before the user answered it; nothing was added"
-                    )
-                }
+                let error = shown
+                    ? "the event editor closed before the user answered it; nothing was added"
+                    : "the event editor could not be shown right now; try again"
+                self.finishEditor(for: controller, error: error)
+            }
+            presenter.present(controller, animated: true) {
+                presentationCompleted = true
             }
         }
     }
@@ -218,9 +251,14 @@ extension NativeBridge: DshNativeBridging {
             ) { _ in
                 answer(true)
             })
-            presenter.present(alert, animated: true) { [weak self, weak alert] in
-                guard let self, let alert else { return }
-                watchdog = self.watchForSilentDismissal(of: alert) { answer(false) }
+            var presentationCompleted = false
+            watchdog = self.watchPresentation(
+                of: alert, presentationCompleted: { presentationCompleted }
+            ) { _ in
+                answer(false)
+            }
+            presenter.present(alert, animated: true) {
+                presentationCompleted = true
             }
         }
     }
@@ -253,18 +291,14 @@ extension NativeBridge {
                 watchdog = nil
                 if let error { failure(error) } else { gone() }
             }
-            var presented = false
-            presenter.present(controller, animated: true) { [weak self] in
-                presented = true
-                guard let self, !settled else { return }
-                watchdog = self.watchForSilentDismissal(of: controller) { settle(nil) }
+            var presentationCompleted = false
+            watchdog = self.watchPresentation(
+                of: controller, presentationCompleted: { presentationCompleted }
+            ) { shown in
+                settle(shown ? nil : "the system sheet could not be shown right now; try again")
             }
-            // UIKit 在「正在转场」之类的情况下会直接不弹，也不调上面的回调，只在
-            // 控制台留一行警告。不兜这一下，调用方就永远等不到结果。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                if !presented && controller.presentingViewController == nil {
-                    settle("the system sheet could not be shown right now; try again")
-                }
+            presenter.present(controller, animated: true) {
+                presentationCompleted = true
             }
         }
     }
@@ -272,6 +306,7 @@ extension NativeBridge {
 
 extension NativeBridge: EKEventEditViewDelegate {
     func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+        guard editorController === controller, editorAnswer == nil else { return }
         // 先把事件 id 取出来：dismiss 之后 controller.event 就不该再读了。
         let identifier = action == .saved ? controller.event?.eventIdentifier : nil
         let name: String
@@ -280,8 +315,10 @@ extension NativeBridge: EKEventEditViewDelegate {
         case .deleted: name = DshNativeActionDeleted
         default: name = DshNativeActionCancelled
         }
-        controller.dismiss(animated: true) { [weak self] in
-            self?.finishEditor(action: name, identifier: identifier, error: nil)
+        editorAnswer = (name, identifier)
+        controller.dismiss(animated: true) { [weak self, weak controller] in
+            guard let controller else { return }
+            self?.finishEditor(for: controller, error: nil)
         }
     }
 }

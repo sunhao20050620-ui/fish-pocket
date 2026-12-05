@@ -1,7 +1,9 @@
 import Contacts
 import CoreLocation
 import EventKit
+import MediaPlayer
 import Photos
+import Speech
 import SwiftUI
 import UserNotifications
 
@@ -9,6 +11,7 @@ struct LegacyNativeCapabilitiesView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var clipboardEnabled = DshNativeCapabilityEnabled("clipboard")
+    @State private var writePolicies: [String: DshWritePolicy] = [:]
     @State private var permissions: [Permission: Access] = [:]
     @State private var requesting: Permission?
     @State private var permissionError: String?
@@ -22,6 +25,12 @@ struct LegacyNativeCapabilitiesView: View {
                             Text(permission.title)
                             Spacer()
                             permissionControl(permission)
+                        }
+                        if let capability = permission.writeCapability, permissions[permission]?.allowsWrites == true {
+                            writePolicyControl(
+                                capability,
+                                title: permission == .music ? "音乐播放控制" : "\(permission.title)写入方式"
+                            )
                         }
                     }
                 } header: {
@@ -37,8 +46,17 @@ struct LegacyNativeCapabilitiesView: View {
                             clipboardEnabled = $0
                         }
                     ))
+                    if clipboardEnabled {
+                        writePolicyControl("clipboard", title: "剪贴板写入方式")
+                    }
                 } footer: {
                     Text("开启后，智能体和插件可以读取、替换或清空剪贴板。")
+                }
+                Section {
+                    Text("文件选择与导出")
+                    Text("邮件和短信撰写")
+                } footer: {
+                    Text("文件通过系统选择器交给智能体或保存到你指定的位置。邮件和短信由智能体填写，发送由你在系统界面确认。")
                 }
             }
             .listStyle(.insetGrouped)
@@ -84,6 +102,20 @@ struct LegacyNativeCapabilitiesView: View {
         }
     }
 
+    private func writePolicyControl(_ capability: String, title: String) -> some View {
+        Picker(title, selection: Binding(
+            get: { writePolicies[capability] ?? DshNativeWritePolicyFor(capability) },
+            set: {
+                DshNativeSetWritePolicy(capability, $0)
+                writePolicies[capability] = $0
+            }
+        )) {
+            Text("直接执行").tag(DshWritePolicy.direct)
+            Text("每次确认").tag(DshWritePolicy.confirm)
+            Text("不允许").tag(DshWritePolicy.blocked)
+        }
+    }
+
     private func refreshPermissions() {
         for permission in Permission.allCases {
             if let access = permission.systemAccess {
@@ -106,6 +138,9 @@ struct LegacyNativeCapabilitiesView: View {
             }
         }
         clipboardEnabled = DshNativeCapabilityEnabled("clipboard")
+        for capability in Permission.allCases.compactMap(\.writeCapability) + ["clipboard"] {
+            writePolicies[capability] = DshNativeWritePolicyFor(capability)
+        }
     }
 
     private func request(_ permission: Permission) {
@@ -127,12 +162,26 @@ struct LegacyNativeCapabilitiesView: View {
 
     private enum Access {
         case notDetermined, enabled, limited(String), unavailable
+
+        var allowsWrites: Bool {
+            switch self {
+            case .enabled, .limited: return true
+            case .notDetermined, .unavailable: return false
+            }
+        }
     }
 
     private enum Permission: String, CaseIterable, Identifiable {
-        case calendar, reminders, photos, location, contacts, notifications
+        case calendar, reminders, photos, location, contacts, notifications, speech, music
 
         var id: Self { self }
+
+        var writeCapability: String? {
+            switch self {
+            case .calendar, .reminders, .photos, .music: return rawValue
+            default: return nil
+            }
+        }
 
         var title: String {
             switch self {
@@ -142,6 +191,8 @@ struct LegacyNativeCapabilitiesView: View {
             case .location: return "位置"
             case .contacts: return "通讯录"
             case .notifications: return "通知"
+            case .speech: return "语音识别"
+            case .music: return "媒体与 Apple Music"
             }
         }
 
@@ -174,6 +225,18 @@ struct LegacyNativeCapabilitiesView: View {
                 }
             case .notifications:
                 return nil // Read asynchronously by UNUserNotificationCenter.
+            case .speech:
+                switch SFSpeechRecognizer.authorizationStatus() {
+                case .authorized: return .enabled
+                case .notDetermined: return .notDetermined
+                default: return .unavailable
+                }
+            case .music:
+                switch MPMediaLibrary.authorizationStatus() {
+                case .authorized: return .enabled
+                case .notDetermined: return .notDetermined
+                default: return .unavailable
+                }
             }
         }
 

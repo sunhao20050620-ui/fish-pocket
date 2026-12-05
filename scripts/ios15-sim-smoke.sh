@@ -87,6 +87,27 @@ export default async function verifyDeviceBridge() {
   for (const [capability, operation] of Object.entries(required)) {
     assert.ok(catalog[capability]?.includes(operation), `Missing ${capability}.${operation}`);
   }
+  const restored = {
+    files: ['pick', 'export'],
+    compose: ['mail', 'message'],
+    transcribe: ['file', 'languages'],
+    music: ['search', 'playlists', 'now', 'play', 'pause', 'next', 'previous'],
+  };
+  for (const [capability, operations] of Object.entries(restored)) {
+    for (const operation of operations) {
+      assert.ok(catalog[capability]?.includes(operation), `Missing ${capability}.${operation}`);
+    }
+  }
+
+  const speech = await invoke('transcribe', 'languages');
+  assert.ok(Array.isArray(speech.languages));
+  assert.equal(speech.total, speech.languages.length);
+  await assert.rejects(invoke('transcribe', 'file', { path: '/home/dsh' }), /speech recognition/i);
+  await assert.rejects(invoke('music', 'playlists'), /music (library|access)/i);
+  await assert.rejects(invoke('files', 'pick', { types: ['public.folder'] }), /folder type/i);
+  await assert.rejects(invoke('files', 'export', { paths: [] }), /export needs 'paths'/i);
+  await assert.rejects(invoke('compose', 'mail'), /mail needs at least one/i);
+  await assert.rejects(invoke('compose', 'message'), /message needs at least one/i);
 
   const info = await invoke('device', 'info');
   assert.match(info.model, /iPhone/);

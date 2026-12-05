@@ -103,11 +103,11 @@ static const dsh_capability CAPABILITIES[] = {
   // Apple's servers and cost the user nothing, but they live here because that
   // is where a caller looks for them.
   {"location", dsh_native_location,  {"current", "geocode", "reverse", NULL}, "location", {NULL}, false},
-#if !defined(DSH_IOS15_LEGACY)
   // Transcribes a file that already exists. No microphone and no recording, so
   // the only permission is speech recognition itself — which is why the
   // permission here is named for the permission, not for the capability.
   {"transcribe", dsh_native_transcribe, {"file", "languages", NULL}, "speech", {NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // Read only, and there is no operation here that could write: the entitlement
   // asks for read alone (§3). iOS never reports whether a read was allowed, so
   // an empty answer means "not allowed OR nothing recorded" and the capability
@@ -138,7 +138,6 @@ static const dsh_capability CAPABILITIES[] = {
   // names the field it is searching (name, phone or email) and gets every
   // match back — which "Zhang" was meant is for the model to ask (§4.5).
   {"contacts", dsh_native_contacts, {"search", "get", NULL}, "contacts", {NULL}, false},
-#if !defined(DSH_IOS15_LEGACY)
   // Prefills Apple's own mail or message sheet; the user's tap on Send is the
   // only thing that sends. So there is no permission, no write policy and
   // nothing to audit: nothing leaves the phone on the caller's word alone.
@@ -151,6 +150,7 @@ static const dsh_capability CAPABILITIES[] = {
   // stopping playback is audible to the whole room, so it obeys the write policy.
   {"music",    dsh_native_music,    {"search", "playlists", "play", "pause", "next", "previous", "now", NULL},
    "music", {"play", "pause", "next", "previous", NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // Apple's forecast for a coordinate the caller already has. It never reads
   // the user's position — "weather here" is `location` first, then this — so
   // there is no permission to grant. Swift behind DshWeatherBridge.h.
@@ -301,17 +301,17 @@ void DshNativeRequestPermission(NSString *permission, void (^done)(BOOL granted,
     DshContactsGrantAccess(reply);
   } else if ([permission isEqualToString:@"notifications"]) {
     DshNotifyGrantAccess(reply);
-#if !defined(DSH_IOS15_LEGACY)
   } else if ([permission isEqualToString:@"speech"]) {
     DshTranscribeGrantAccess(reply);
+  } else if ([permission isEqualToString:@"music"]) {
+    DshMusicGrantAccess(reply);
+#if !defined(DSH_IOS15_LEGACY)
   } else if ([permission isEqualToString:@"health"]) {
     DshHealthGrantAccess(reply);
   } else if ([permission isEqualToString:@"homekit"]) {
     DshHomeKitGrantAccess(reply);
   } else if ([permission isEqualToString:@"alarm"]) {
     DshAlarmGrantAccess(reply);
-  } else if ([permission isEqualToString:@"music"]) {
-    DshMusicGrantAccess(reply);
 #endif
   } else {
     // In the table, but nothing here knows how to ask for it: a capability was

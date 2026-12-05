@@ -17,9 +17,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         let window = UIWindow(frame: UIScreen.main.bounds)
+        self.window = window
+        NativeBridge.install(window: window)
         window.rootViewController = LegacyViewController()
         window.makeKeyAndVisible()
-        self.window = window
         return true
     }
 
