@@ -43,35 +43,39 @@ private final class ShareExtensionModel: ObservableObject {
         loading = Task {
             guard let folder = try? LegacyShareInbox.create(in: inbox) else { status = .unavailable; return }
             var parts: [String] = []
+            var attachments: [LegacyShareInbox.Attachment] = []
             var textBytes = 0
+            var skipped = 0
             func append(_ string: String) {
                 let text = string.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty, !parts.contains(text) else { return }
                 let bytes = text.utf8.count + (parts.isEmpty ? 0 : 2)
-                guard textBytes + bytes <= LegacyShareInbox.maxTextBytes else { omitted += 1; return }
+                guard textBytes + bytes <= LegacyShareInbox.maxTextBytes else { skipped += 1; return }
                 textBytes += bytes
                 parts.append(text)
             }
             for provider in providers.prefix(LegacyShareInbox.maxFiles) {
                 if Task.isCancelled { break }
-                switch await Self.read(provider, in: folder, after: files) {
+                switch await Self.read(provider, in: folder, after: attachments) {
                 case .text(let content): append(content)
-                case .file(let attachment): files.append(attachment)
-                case nil: omitted += 1
+                case .file(let attachment): attachments.append(attachment)
+                case nil: skipped += 1
                 }
             }
             if Task.isCancelled {
                 LegacyShareInbox.discard(folder)
                 return
             }
-            omitted += max(0, providers.count - LegacyShareInbox.maxFiles)
-            if parts.isEmpty && files.isEmpty { fallbackText.forEach(append) }
-            if parts.isEmpty && files.isEmpty {
+            skipped += max(0, providers.count - LegacyShareInbox.maxFiles)
+            if parts.isEmpty && attachments.isEmpty { fallbackText.forEach(append) }
+            if parts.isEmpty && attachments.isEmpty {
                 LegacyShareInbox.discard(folder)
                 status = .empty
             } else {
                 self.folder = folder
                 text = parts.joined(separator: "\n\n")
+                files = attachments
+                omitted = skipped
                 status = .preview
             }
         }
