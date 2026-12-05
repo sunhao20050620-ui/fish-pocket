@@ -52,11 +52,15 @@ struct LegacyNativeCapabilitiesView: View {
                 } footer: {
                     Text("开启后，智能体和插件可以读取、替换或清空剪贴板。")
                 }
+                LegacyNativeCapabilityListSection()
                 Section {
-                    Text("文件选择与导出")
-                    Text("邮件和短信撰写")
+                    NavigationLink {
+                        LegacyNativeAuditView()
+                    } label: {
+                        Label("使用记录", systemImage: "list.bullet.rectangle")
+                    }
                 } footer: {
-                    Text("文件通过系统选择器交给智能体或保存到你指定的位置。邮件和短信由智能体填写，发送由你在系统界面确认。")
+                    Text("查看哪些需要授权的本机能力被用过。")
                 }
             }
             .listStyle(.insetGrouped)

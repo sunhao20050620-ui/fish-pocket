@@ -5,7 +5,7 @@ description: The phone's own services are the `device` command, run through bash
 
 # The phone's own services
 
-Run `device <capability> [action] [--flag value]` through `bash`. `device <capability> --help` lists the flags of every action and says what comes back; a wrong call prints the same page. Values with spaces go in quotes; arrays and objects are quoted JSON (`--ids '["a","b"]'`). Relative file paths are from the working directory.
+Run `device <capability> [action] [--flag value]` through `bash`. Run `device --help` to see which capabilities are available in this version. `device <capability> --help` lists the flags of every action and says what comes back; a wrong call prints the same page. Values with spaces go in quotes; arrays and objects are quoted JSON (`--ids '["a","b"]'`). Relative file paths are from the working directory.
 
 | Capability | Actions | For |
 |---|---|---|
@@ -33,7 +33,7 @@ Local notifications are not here: they are the `notify` tool, the answer to "rem
 
 Rules:
 
-- A capability that needs permission starts switched off, and calling it does not turn it on. It comes back refused; tell the user they can switch it on under 本机能力 (Device capabilities) in 连接器 (Connectors) on the app's 探索 (Explore) tab (in the sidebar on an iPad before iOS 18), and stop.
+- A capability that needs permission starts switched off, and calling it does not turn it on. It comes back refused; tell the user to open the app's 本机能力 (Device capabilities) screen using the location given in the refusal, and stop.
 - A write just happens by default, with no confirmation, and the user can see it afterwards. Say which item you are about to delete before you delete it.
 - They are for you, not for plugins: do not build a plugin on them, and do not offer to.
 

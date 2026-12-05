@@ -496,6 +496,7 @@ targets:
       - path: DshIOS15
       - path: DshIOS/EnginePaths.swift
       - path: DshIOS/Native/NativeBridge.swift
+      - path: DshIOS/Native/NativeAuditEntry.swift
       - path: DshIOS/Assets.xcassets
       - path: build/nodejs-project
         type: folder

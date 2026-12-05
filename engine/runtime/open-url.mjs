@@ -6,15 +6,15 @@
 // own scheme allowlist; nothing is decided on this side.
 //
 // Only URLs: there is no Finder or default-application table to hand a file to.
-import { binding, invoke } from '../plugins/ios-native/binding.mjs';
+import { capabilities, invoke } from '../plugins/ios-native/binding.mjs';
 
 export const OPEN_COMMANDS = ['open', 'xdg-open'];
 
 const URL_WITH_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-/** Available when the app links the native addon (never on a development machine). */
-export function openAvailable() {
-  return binding() !== null;
+/** Available when this build implements the URL operation. */
+export function openAvailable(catalog = capabilities()) {
+  return Array.isArray(catalog?.open) && catalog.open.includes('url');
 }
 
 /**

@@ -1,0 +1,68 @@
+import SwiftUI
+
+func legacyNativeCapabilityTitle(_ id: String) -> String {
+    switch id {
+    case "device": return "设备状态"
+    case "notify": return "通知提醒"
+    case "calendar": return "日历"
+    case "reminders": return "提醒事项"
+    case "maps": return "地图"
+    case "nlp": return "文本分析"
+    case "vision": return "图像识别"
+    case "clipboard": return "剪贴板"
+    case "location": return "位置"
+    case "transcribe": return "语音转写"
+    case "photos": return "照片"
+    case "contacts": return "通讯录"
+    case "compose": return "邮件和短信撰写"
+    case "files": return "文件选择与导出"
+    case "music": return "音乐"
+    default: return id
+    }
+}
+
+/// Capabilities without a separate permission switch, as registered in this build.
+struct LegacyNativeCapabilityListSection: View {
+    private struct Capability: Identifiable {
+        let id: String
+        let operations: [String]
+
+        var title: String {
+            legacyNativeCapabilityTitle(id)
+        }
+
+        var detail: String {
+            switch id {
+            case "device": return "机型、系统版本、电量、存储空间"
+            case "maps": return "搜索地点、查询路线和到达时间，需要当前位置时另行授权。"
+            case "nlp": return "在本机识别语言、人名、地名，并按含义排序文字。"
+            case "vision": return "在本机识别图片中的文字、二维码和内容。"
+            case "files": return "通过系统选择器交给智能体，或保存到你指定的位置。"
+            case "compose": return "由智能体填写邮件和短信，发送由你在系统界面确认。"
+            default: return operations.joined(separator: " · ")
+            }
+        }
+    }
+
+    private static let capabilities = DshNativeCapabilityList().compactMap { entry -> Capability? in
+        guard entry["systemPermission"] == nil,
+              entry["appGated"] as? Bool != true,
+              let id = entry["id"] as? String else { return nil }
+        return Capability(id: id, operations: entry["ops"] as? [String] ?? [])
+    }
+
+    var body: some View {
+        Section {
+            ForEach(Self.capabilities) { capability in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(capability.title)
+                    Text(capability.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("其他本机能力")
+        }
+    }
+}

@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runOpen } from '../runtime/open-url.mjs';
+import { openAvailable, runOpen } from '../runtime/open-url.mjs';
+
+test('open is available only when the native catalog includes open.url', () => {
+  assert.equal(openAvailable(null), false);
+  assert.equal(openAvailable({ device: ['info'] }), false);
+  assert.equal(openAvailable({ open: [] }), false);
+  assert.equal(openAvailable({ open: ['url'] }), true);
+});
 
 test('open hands each URL operand to the capability and skips options', async () => {
   const opened = [];
