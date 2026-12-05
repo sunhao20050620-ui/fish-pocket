@@ -113,6 +113,7 @@ private extension NativeBridge {
     static func confirmTitle(capability: String, op: String, destructive: Bool) -> String {
         switch (capability, op) {
         case ("calendar", "create"): return String(localized: "新建这个日程？")
+        case ("open", "url"): return String(localized: "打开这个链接？")
         case ("calendar", "update"): return String(localized: "修改这个日程？")
         case ("calendar", "delete"): return String(localized: "删除这个日程？")
         case ("reminders", "create"): return String(localized: "新建这个提醒？")
@@ -153,6 +154,7 @@ private extension NativeBridge {
         case "cancel": return String(localized: "关掉闹钟")
         case "trigger": return String(localized: "执行")
         case "clear": return String(localized: "清空")
+        case "url": return String(localized: "打开")
         case "play": return String(localized: "播放")
         case "pause": return String(localized: "暂停")
         case "next": return String(localized: "下一首")

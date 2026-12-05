@@ -18,6 +18,10 @@
 #import "dsh_ios_native.h"
 #import <UIKit/UIKit.h>
 
+#if defined(DSH_IOS15_LEGACY)
+#import "DshNativeBridge.h"
+#import "caps_open_legacy.h"
+#else
 /// Schemes that may be opened without the user confirming. Each one lands the
 /// user somewhere they can still back out of: a map, a draft, a dialler with the
 /// number filled in but not dialled, a web page.
@@ -39,9 +43,56 @@ static NSSet<NSString *> *allowed_schemes(void) {
   });
   return shared;
 }
+#endif
+
+static void hand_off(NSURL *url, DshNativeReply reply) {
+  // `canOpenURL` also requires LSApplicationQueriesSchemes for non-system schemes.
+  // `open` reports whether the installed system actually accepted the URL.
+  [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened) {
+    if (opened) {
+      reply(@{@"opened": @YES, @"url": url.absoluteString}, nil);
+    } else {
+      reply(nil, [NSString stringWithFormat:@"nothing on this device opens '%@' links", url.scheme.lowercaseString]);
+    }
+  }];
+}
 
 static void open_url(NSDictionary *args, DshNativeReply reply) {
   NSString *string = args[@"url"];
+#if defined(DSH_IOS15_LEGACY)
+  NSString *error = nil;
+  NSURL *url = dsh_legacy_open_url(string, &error);
+  if (url == nil) { reply(nil, error); return; }
+
+  dsh_native_on_main(^{
+    static BOOL confirming;
+    UIApplication *application = UIApplication.sharedApplication;
+    id<DshNativeBridging> bridge = DshNativeCurrentBridge();
+    if (application.applicationState != UIApplicationStateActive || bridge == nil) {
+      reply(nil, @"bring Fish Pocket to the foreground to confirm opening this link");
+      return;
+    }
+    if (confirming) {
+      reply(nil, @"answer the current link confirmation first");
+      return;
+    }
+
+    confirming = YES;
+    // Opening another app always needs this approval, independently of write policies.
+    [bridge confirmChange:url.absoluteString capability:@"open" op:@"url" destructive:NO completion:^(BOOL confirmed) {
+      confirming = NO;
+      if (!confirmed) {
+        reply(@{@"opened": @NO}, nil);
+        return;
+      }
+      if (application.applicationState != UIApplicationStateActive) {
+        reply(nil, @"Fish Pocket left the foreground before opening the link");
+        return;
+      }
+      hand_off(url, reply);
+    }];
+  });
+#else
   if (![string isKindOfClass:NSString.class] || string.length == 0) {
     reply(nil, @"open needs a non-empty 'url'");
     return;
@@ -63,19 +114,8 @@ static void open_url(NSDictionary *args, DshNativeReply reply) {
     return;
   }
 
-  dsh_native_on_main(^{
-    // `canOpenURL` without the scheme in LSApplicationQueriesSchemes answers NO
-    // even for schemes that would open, so it is not asked: `open` reports the
-    // real outcome anyway, and asking first would refuse things that work.
-    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened) {
-      if (opened) {
-        reply(@{@"opened": @YES, @"url": url.absoluteString}, nil);
-      } else {
-        reply(nil, [NSString stringWithFormat:
-                    @"nothing on this device opens '%@' links", scheme]);
-      }
-    }];
-  });
+  dsh_native_on_main(^{ hand_off(url, reply); });
+#endif
 }
 
 void dsh_native_open(NSString *op, NSDictionary *args, DshNativeReply reply) {

@@ -32,7 +32,10 @@ export async function runOpen(name, args, open = (url) => invoke('open', 'url', 
   let stderr = '';
   for (const url of urls) {
     try {
-      await open(url);
+      const result = await open(url);
+      if (result?.opened === false) {
+        stderr += `${name}: the user did not open the link.\n`;
+      }
     } catch (error) {
       stderr += `${name}: ${error?.message ?? error}\n`;
     }

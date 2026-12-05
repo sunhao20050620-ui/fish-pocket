@@ -8,6 +8,7 @@
 // apart means the common cases — "how far is Shanghai from Beijing", "find a
 // pharmacy in Chaoyang" — cost no privacy at all.
 #import "dsh_ios_native.h"
+#import "maps_link.h"
 #import <MapKit/MapKit.h>
 #import <CoreLocation/CoreLocation.h>
 
@@ -27,10 +28,7 @@ static NSDictionary *place_json(MKMapItem *item) {
   if (item.phoneNumber.length > 0) entry[@"phone"] = item.phoneNumber;
   if (item.url != nil) entry[@"url"] = item.url.absoluteString;
   // A `maps:` link the agent can hand to the user, or pass to `open_url`.
-  entry[@"mapsUrl"] = [NSString stringWithFormat:@"maps://?ll=%f,%f&q=%@",
-                       place.coordinate.latitude, place.coordinate.longitude,
-                       [(item.name ?: @"") stringByAddingPercentEncodingWithAllowedCharacters:
-                        NSCharacterSet.URLQueryAllowedCharacterSet] ?: @""];
+  entry[@"mapsUrl"] = dsh_maps_link(place.coordinate.latitude, place.coordinate.longitude, entry[@"name"]);
   return entry;
 }
 

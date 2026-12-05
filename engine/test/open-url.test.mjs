@@ -27,3 +27,9 @@ test('a refusal from the capability is the command failing, with its message', a
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /facetime/);
 });
+
+test('dismissing confirmation does not report a successful open', async () => {
+  const result = await runOpen('open', ['https://example.org/'], async () => ({ opened: false }));
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /did not open/);
+});

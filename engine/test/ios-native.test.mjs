@@ -866,6 +866,7 @@ test('files refuses an export with nothing to hand over before the addon', async
 test('a closed file picker is reported as the user\'s answer, not as an empty result', () => {
   const render = (action, value) => TOOLS.files.output.render({ action }, value)[0].text;
   assert.match(render('pick', { files: [], cancelled: true }), /closed the picker without choosing/);
+  assert.match(render('pick-folder', { files: [], cancelled: true }), /without choosing a folder/);
   assert.match(render('export', { saved: false }), /closed the picker without saving/);
   assert.match(render('export', { saved: true, count: 1 }), /Saved 1 item to/);
   assert.match(render('export', { saved: true, count: 3 }), /Saved 3 items to/);
@@ -873,6 +874,16 @@ test('a closed file picker is reported as the user\'s answer, not as an empty re
   assert.equal(typeof render('pick', {}), 'string');
   assert.equal(typeof render('export', {}), 'string');
   assert.equal(typeof render('export', { saved: true }), 'string');
+});
+
+test('folder import accepts only the system picker selection', async () => {
+  await assert.rejects(TOOLS.files.execute({ action: 'pick-folder', paths: ['/any/path'] }, {}), /accepts no flags/);
+  await assert.rejects(TOOLS.files.execute({ action: 'pick-folder', multiple: true }, {}), /accepts no flags/);
+  await assert.rejects(TOOLS.files.execute({ action: 'pick-folder' }, {}), /only available in the iOS app/);
+  assert.equal(TOOLS.files.output.render({ action: 'pick-folder' }, {
+    cancelled: false,
+    files: [{ path: '/home/dsh/.ios/files/import/notes', directory: true, type: 'public.folder' }],
+  })[0].text, '/home/dsh/.ios/files/import/notes\tdirectory\tpublic.folder');
 });
 
 test('picked files are listed by the path the engine can open, and failures come first', () => {

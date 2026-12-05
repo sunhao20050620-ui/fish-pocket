@@ -426,13 +426,16 @@ const openUrl = defineTool({
     + 'with a number filled in, the App Store, or a web page in the browser. Use it when the user '
     + 'asked you to take them somewhere; to merely offer a link, write a Markdown link in your '
     + 'reply instead, which works for any scheme and leaves the choice to them. Only a short list '
-    + 'of schemes is allowed, each one landing somewhere the user still has to act.',
+    + 'of schemes is allowed, which varies by app version. On iOS 15, web links, '
+    + 'Apple Maps, email drafts and App Store product pages ask the user to confirm first.',
   parameters: {
     url: { type: 'string', description: 'the URL, with its scheme', required: true },
   },
   output: {
     schema: { type: 'json' },
-    render: (args, value) => text(`Opened ${value.url} in whichever app handles it.`),
+    render: (args, value) => text(value.opened === false
+      ? 'The user did not confirm opening the link.'
+      : `Opened ${value.url} in whichever app handles it.`),
   },
   // `url` is required in the schema above, so defineTool refuses a call without
   // it before we get here — no second check.
@@ -1584,6 +1587,9 @@ const files = defineTool({
     + 'provider there — or hand them a file you made. You cannot browse their files: `pick` opens '
     + 'the system picker, they choose, and you get only what they chose. Use it when they mention a '
     + 'file that is not in the workspace ("the PDF in my iCloud", "that spreadsheet I downloaded"). '
+    + '`pick-folder` asks the user to choose a single folder exposed in Files. '
+    + 'After selection it copies the folder into the workspace, with no continuing access to the original. '
+    + 'Any folder outside Files needs to be exported by the app that owns it first. '
     + 'The call waits for them and returns when they are done.\n'
     + 'What comes back is a COPY inside the workspace, at the path returned. Editing it does not '
     + 'change their original — when they want the result back in Files, `export` it, which opens '
@@ -1593,13 +1599,13 @@ const files = defineTool({
     + '`types` narrows what they can tap, as uniform type identifiers (`public.image`, '
     + '`com.adobe.pdf`, `public.plain-text`) or filename extensions (`pdf`, `csv`). A string iOS '
     + 'does not recognise is refused rather than guessed at; leave `types` out and any file can be '
-    + 'picked, which is the right default when you are not sure. Folders cannot be picked, so a '
-    + 'folder type (`public.folder`) is refused too.',
+    + 'picked, which is the right default when you are not sure. To choose a folder use '
+    + '`pick-folder` with no flags.',
   parameters: {
     action: {
       type: 'string',
-      enum: ['pick', 'export'],
-      description: 'ask the user for a file, or hand files to the user to save somewhere',
+      enum: ['pick', 'pick-folder', 'export'],
+      description: 'ask the user for files or a folder, or hand files to the user to save somewhere',
       required: true,
     },
     types: {
@@ -1621,7 +1627,9 @@ const files = defineTool({
         if (!value.saved) return text('They closed the picker without saving. Nothing left the workspace.');
         return text(`Saved ${value.count ?? 0} item${value.count === 1 ? '' : 's'} to the place they chose.`);
       }
-      if (value.cancelled) return text('They closed the picker without choosing a file.');
+      if (value.cancelled) return text(args.action === 'pick-folder'
+        ? 'They closed the picker without choosing a folder.'
+        : 'They closed the picker without choosing a file.');
       const size = (bytes) => (typeof bytes !== 'number' ? ''
         : bytes < 1024 ? `${bytes} B`
         : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB`
@@ -1640,6 +1648,12 @@ const files = defineTool({
     },
   },
   execute: async (args) => {
+    if (args.action === 'pick-folder') {
+      if (args.types !== undefined || args.multiple !== undefined || args.paths !== undefined) {
+        throw new Error('files: `pick-folder` accepts no flags');
+      }
+      return invoke('files', 'pick-folder', {});
+    }
     if (args.action === 'export') {
       if (!args.paths?.length) {
         throw new Error('files: `export` needs `paths`');

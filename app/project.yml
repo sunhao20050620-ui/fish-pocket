@@ -531,6 +531,7 @@ targets:
           - caps_transcribe.m
           - caps_compose.m
           - caps_files.m
+          - caps_open.m
           - caps_music.m
           - caps_weather.m
           - caps_weather_legacy.m
@@ -598,7 +599,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15
-        CURRENT_PROJECT_VERSION: "13"
+        CURRENT_PROJECT_VERSION: "14"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         DSH_IOS15_APP_GROUP: ""
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -643,7 +644,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15.Share
-        CURRENT_PROJECT_VERSION: "13"
+        CURRENT_PROJECT_VERSION: "14"
         DSH_IOS15_APP_GROUP: group.com.wsw.dsh-ios.legacy15
         TARGETED_DEVICE_FAMILY: "1,2"
         APPLICATION_EXTENSION_API_ONLY: YES

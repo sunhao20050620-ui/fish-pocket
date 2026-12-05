@@ -66,6 +66,7 @@ test('device CLI accepts every original device action and its native schema type
     { action: 'favorite', ids: ['first', 'second'], value: false });
   assert.deepEqual(parse('alarm', 'create', '--repeat-weekdays', '[2,4]').args.repeatWeekdays, [2, 4]);
   assert.deepEqual(parse('open_url', 'https://example.org').args, { url: 'https://example.org' });
+  assert.deepEqual(parse('files', 'pick-folder').args, { action: 'pick-folder' });
   assert.throws(() => parse('notify', 'schedule', '--after-seconds', 'NaN'), /number/);
   assert.throws(() => parse('photos', 'favorite', '--ids', '{}'), /JSON array/);
   assert.throws(() => parse('calendar', 'list', '--session', 'other'), /Unexpected/);

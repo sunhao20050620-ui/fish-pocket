@@ -9,6 +9,7 @@ on:
       - app/project.yml
       - app/DshIOS15/**
       - app/DshIOS15Share/**
+      - app/DshIOS/Native/NativeBridge.swift
       - app/Shared/LegacyShareInbox.swift
       - engine/**
       - native/ios-native/**
@@ -21,6 +22,8 @@ on:
       - scripts/package-ios15.py
       - scripts/test-ios15-weather.m
       - scripts/test-ios15-share.mjs
+      - scripts/test-ios15-open.m
+      - scripts/test-ios15-folder.m
       - scripts/prepare-ios15-web.mjs
       - scripts/ios15-menu-position.mjs
       - scripts/ios15-thinking-style.mjs
@@ -51,11 +54,15 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.6.app
           xcodebuild -version
 
-      - name: Test weather and attachment handoff
+      - name: Test native weather, file import and link validation
         run: |
           xcrun clang -fobjc-arc -framework Foundation -framework CoreFoundation \
             scripts/test-ios15-weather.m -o "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
           "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
+          xcrun clang -fobjc-arc -framework Foundation scripts/test-ios15-open.m -o "$RUNNER_TEMP/fish-pocket-ios15-open-test"
+          "$RUNNER_TEMP/fish-pocket-ios15-open-test"
+          xcrun clang -fobjc-arc -Wall -Wextra -framework Foundation scripts/test-ios15-folder.m -o "$RUNNER_TEMP/fish-pocket-ios15-folder-test"
+          "$RUNNER_TEMP/fish-pocket-ios15-folder-test"
           node --test scripts/test-ios15-share.mjs
 
       - name: Restore NodeMobile

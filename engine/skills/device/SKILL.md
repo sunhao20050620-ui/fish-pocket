@@ -20,14 +20,14 @@ Run `device <capability> [action] [--flag value]` through `bash`. Run `device --
 | `health` | types, read, aggregate | Apple Health, read only |
 | `homekit` | list, get, set, scenes, trigger | Their HomeKit home |
 | `alarm` | list, create, cancel | Real alarm clocks |
-| `files` | pick, export | A file from their Files app, or hand them one you made |
+| `files` | pick, pick-folder, export | Import a copy of a file or folder they choose in Files, or hand them an item you made |
 | `compose` | mail, message | A prefilled email or text in Apple's compose sheet |
 | `clipboard` | get, set, clear | What they last copied |
 | `image_analysis` | text, barcodes, classify, faces | Read an image file on this device |
 | `text_analysis` | similar, language, entities | On-device ranking by meaning, language, names and places |
 | `transcribe_audio` | file, languages | What is said in an audio file |
 | `device_info` | (none) | Model, iOS version, battery, thermal state, free storage |
-| `open_url` | (none) | Take the user to a map, a draft, the dialler, the App Store, a web page |
+| `open_url` | (none) | Hand a supported link to its app, with confirmation on iOS 15 |
 
 Local notifications are not here: they are the `notify` tool, the answer to "remind me in 20 minutes" (it alerts the user with the app closed). An agent's own work at a later time is `schedule_create`.
 

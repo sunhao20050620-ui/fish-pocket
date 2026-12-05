@@ -1,5 +1,5 @@
-// files: take in a file the user picks from the Files app, and hand a file the
-// engine made back out to a place the user chooses.
+// files: take in a file or folder the user picks from Files, and hand a file
+// the engine made back out to a place the user chooses.
 //
 // **The picker is the permission.** The document picker runs in its own process
 // and this app sees nothing of the user's files until they tap one — and then
@@ -10,9 +10,9 @@
 // here is a `writeOps` entry — `export` writes only where the user points it,
 // in the picker, at that moment.
 //
-// **Copy in, copy out — never in place.** `pick` lands a copy inside the engine's
-// filesystem and `export` leaves the engine's original where it was. Both are
-// `asCopy:YES`, and both are load-bearing:
+// **Copy in, copy out — never edit the original.** `pick` lands a copy inside
+// the engine's filesystem and `export` leaves the engine's original where it
+// was. Both are `asCopy:YES`, and both are load-bearing:
 //
 // - Opening without it hands back the original under a security scope that only
 //   this process holds, at a path outside the engine's filesystem view. The
@@ -20,13 +20,12 @@
 // - Exporting without it MOVES the file: the agent's own copy would vanish from
 //   the workspace the moment the user saved it.
 //
-// What that rules out is granting a live folder — a place in iCloud Drive the
-// engine reads and writes directly. That needs a security-scoped bookmark and a
-// mount in the engine's filesystem view (`native/root`), which has no such API
-// today. Until it does, an edit to a picked file stays in the engine, and getting
-// it back to the user is a second, explicit `export`.
+// `pick-folder` opens the folder picker in place to obtain a temporary security
+// scope. The native side copies the chosen tree and releases access before
+// returning the engine-side copy. An edit stays in the engine until `export`.
 #import "dsh_ios_native.h"
 #import "DshNativeBridge.h"
+#import "folder_copy.h"
 #import "root.h"
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -338,6 +337,133 @@ static void pick_files(NSDictionary *args, DshNativeReply reply) {
   }, reply);
 }
 
+#pragma mark - pick-folder
+
+static NSString *folder_copy_error(DshFolderCopyResult result) {
+  switch (result) {
+    case DshFolderCopied: return nil;
+    case DshFolderUnreadable:
+      return @"the selected folder could not be read. Check that its contents are downloaded in Files and try again";
+    case DshFolderUnwritable:
+      return @"the folder copy could not be saved. Check the available space on this device and try again";
+    case DshFolderUnsupportedItem:
+      return @"the selected folder contains a symbolic link or another unsupported item. Choose a folder with ordinary files and folders";
+    case DshFolderLimitExceeded:
+      return @"the selected folder exceeds the limit of 10,000 entries, 1 GiB, or 32 nested levels. Choose a smaller folder";
+  }
+  return @"the selected folder could not be copied";
+}
+
+static NSString *copy_selected_folder(NSURL *source, NSURL *stagedFolder) {
+  if (![source startAccessingSecurityScopedResource]) {
+    return @"iOS did not grant access to the selected folder. Choose a folder that its provider makes available in Files";
+  }
+
+  @try {
+    __block DshFolderCopyResult result = DshFolderUnreadable;
+    NSError *coordinationError = nil;
+    // The picker URL is the only source of access outside the app's own files.
+    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    [coordinator coordinateReadingItemAtURL:source options:0 error:&coordinationError byAccessor:^(NSURL *readingURL) {
+      NSDictionary *values = [readingURL resourceValuesForKeys:@[NSURLIsSymbolicLinkKey, NSURLIsDirectoryKey] error:NULL];
+      NSNumber *link = values[NSURLIsSymbolicLinkKey];
+      if (link == nil || link.boolValue || ![values[NSURLIsDirectoryKey] boolValue]) {
+        result = DshFolderUnsupportedItem;
+        return;
+      }
+
+      NSFileHandle *input = [NSFileHandle fileHandleForReadingFromURL:readingURL error:NULL];
+      if (input == nil) return;
+      // Foundation opens the real picker URL. Child lookups then use only descriptors
+      // and entry names, independent of how the engine maps absolute paths.
+      int output = open(stagedFolder.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      if (output < 0) {
+        result = DshFolderUnwritable;
+      } else {
+        DshFolderCopyBudget budget = {
+          .bytesLeft = UINT64_C(1024) * 1024 * 1024,
+          .entriesLeft = 10000,
+          .depthLimit = 32,
+        };
+        result = copy_folder_contents(input.fileDescriptor, output, 0, &budget);
+        close(output);
+      }
+      [input closeAndReturnError:NULL];
+    }];
+    return folder_copy_error(coordinationError == nil ? result : DshFolderUnreadable);
+  } @finally {
+    [source stopAccessingSecurityScopedResource];
+  }
+}
+
+static void bring_in_folder(NSURL *source, DshNativeReply reply) {
+  NSString *name = source.lastPathComponent;
+  if (!source.isFileURL || name.length == 0 || [name isEqualToString:@"."] ||
+      [name isEqualToString:@".."] || [name containsString:@"/"]) {
+    reply(nil, @"the picker did not return a usable folder");
+    return;
+  }
+
+  NSString *identifier = NSUUID.UUID.UUIDString;
+  NSString *directory = [kPickDirectory stringByAppendingPathComponent:identifier];
+  char real[4096];
+  if (dsh_root_real(directory.fileSystemRepresentation, real, sizeof real) != 0) {
+    reply(nil, @"the engine's workspace is not available, so there is nowhere to put the folder");
+    return;
+  }
+  NSURL *destination = [NSURL fileURLWithPath:@(real) isDirectory:YES];
+  NSString *path = engine_path([destination URLByAppendingPathComponent:name isDirectory:YES].path);
+  if (path == nil) {
+    reply(nil, @"the folder name is too long for the workspace");
+    return;
+  }
+
+  NSFileManager *manager = NSFileManager.defaultManager;
+  NSURL *staging = [manager.temporaryDirectory URLByAppendingPathComponent:identifier isDirectory:YES];
+  if (![manager createDirectoryAtURL:staging withIntermediateDirectories:NO attributes:nil error:NULL]) {
+    reply(nil, folder_copy_error(DshFolderUnwritable));
+    return;
+  }
+  NSURL *stagedFolder = [staging URLByAppendingPathComponent:name isDirectory:YES];
+  NSString *error = folder_copy_error(DshFolderUnwritable);
+  if ([manager createDirectoryAtURL:stagedFolder withIntermediateDirectories:NO attributes:nil error:NULL]) {
+    error = copy_selected_folder(source, stagedFolder);
+    if (error == nil) {
+      if (![manager createDirectoryAtURL:destination.URLByDeletingLastPathComponent
+                  withIntermediateDirectories:YES attributes:nil error:NULL] ||
+          ![manager moveItemAtURL:staging toURL:destination error:NULL]) {
+        error = folder_copy_error(DshFolderUnwritable);
+      }
+    }
+  }
+  if (error != nil) {
+    [manager removeItemAtURL:staging error:NULL];
+    reply(nil, error);
+    return;
+  }
+  NSDictionary *folder = @{@"path": path, @"name": name,
+                            @"type": UTTypeFolder.identifier, @"directory": @YES};
+  reply(@{@"files": @[folder], @"cancelled": @NO}, nil);
+}
+
+static void pick_folder(NSDictionary *args, DshNativeReply reply) {
+  if (args.count != 0) {
+    reply(nil, @"pick-folder accepts no arguments. Choose one folder in the system picker");
+    return;
+  }
+  show_picker(^{
+    return [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];
+  }, ^(NSArray<NSURL *> *urls) {
+    if (urls.count != 1) {
+      reply(nil, @"the picker did not return exactly one folder");
+      return;
+    }
+    dispatch_async(files_queue(), ^{ bring_in_folder(urls.firstObject, reply); });
+  }, ^{
+    reply(@{@"files": @[], @"cancelled": @YES}, nil);
+  }, reply);
+}
+
 #pragma mark - export
 
 static void export_files(NSDictionary *args, DshNativeReply reply) {
@@ -383,6 +509,7 @@ static void export_files(NSDictionary *args, DshNativeReply reply) {
 
 void dsh_native_files(NSString *op, NSDictionary *args, DshNativeReply reply) {
   if ([op isEqualToString:@"pick"]) { pick_files(args, reply); return; }
+  if ([op isEqualToString:@"pick-folder"]) { pick_folder(args, reply); return; }
   if ([op isEqualToString:@"export"]) { export_files(args, reply); return; }
   // Unreachable: the dispatcher checked `op` against the table first.
   reply(nil, [NSString stringWithFormat:@"files has no operation '%@'", op]);

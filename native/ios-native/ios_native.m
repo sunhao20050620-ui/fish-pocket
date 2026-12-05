@@ -81,11 +81,9 @@ static const dsh_capability CAPABILITIES[] = {
    {"create", "update", "delete", NULL}, false},
   {"reminders", dsh_native_reminders, {"list", "create", "complete", "delete", NULL}, "reminders",
    {"create", "complete", "delete", NULL}, false},
-#if !defined(DSH_IOS15_LEGACY)
-  // `open` leaves the app, so it reaches no user data of ours and needs no
-  // permission — what it needs instead is a scheme allowlist, in caps_open.m.
+  // Public URL handoff uses a scheme allowlist. The legacy target also asks
+  // for confirmation before making the handoff.
   {"open",     dsh_native_open,     {"url", NULL}, NULL, {NULL}, false},
-#endif
   {"nlp",      dsh_native_nlp,      {"language", "entities", "similar", NULL}, NULL, {NULL}, false},
   // MapKit's search and directions are Apple's servers answering a query, not
   // the user's position — no permission, and "near me" stays a `location` question.
@@ -144,7 +142,7 @@ static const dsh_capability CAPABILITIES[] = {
   {"compose",  dsh_native_compose,  {"mail", "message", NULL}, NULL, {NULL}, false},
   // The system picker is the consent: the engine sees only what the user picks,
   // as a copy, and `export` only reaches where the user points it.
-  {"files",    dsh_native_files,    {"pick", "export", NULL}, NULL, {NULL}, false},
+  {"files",    dsh_native_files,    {"pick", "pick-folder", "export", NULL}, NULL, {NULL}, false},
   // The user's own library and the system player. Searching Apple Music's
   // catalogue is MusicKit, a different service, and is not here. Starting or
   // stopping playback is audible to the whole room, so it obeys the write policy.

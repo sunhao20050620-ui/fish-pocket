@@ -16,6 +16,7 @@ func legacyNativeCapabilityTitle(_ id: String) -> String {
     case "contacts": return "通讯录"
     case "compose": return "邮件和短信撰写"
     case "files": return "文件选择与导出"
+    case "open": return "打开链接"
     case "music": return "音乐"
     case "weather": return "天气"
     default: return id
@@ -38,7 +39,8 @@ struct LegacyNativeCapabilityListSection: View {
             case "maps": return "搜索地点、查询路线和到达时间，需要当前位置时另行授权。"
             case "nlp": return "在本机识别语言、人名、地名，并按含义排序文字。"
             case "vision": return "在本机识别图片中的文字、二维码和内容。"
-            case "files": return "通过系统选择器交给智能体，或保存到你指定的位置。"
+            case "files": return "通过系统选择器导入文件或共享文件夹的副本，或保存到你指定的位置。"
+            case "open": return "确认后打开网页、地图、邮件草稿或 App Store 页面。"
             case "compose": return "由智能体填写邮件和短信，发送由你在系统界面确认。"
             case "weather": return "用指定城市或坐标查询天气和预报。查询会将约一公里精度的坐标发送给 Open-Meteo。"
             default: return operations.joined(separator: " · ")

@@ -142,7 +142,8 @@ export default async function verifyDeviceBridge() {
     assert.ok(catalog[capability]?.includes(operation), `Missing ${capability}.${operation}`);
   }
   const restored = {
-    files: ['pick', 'export'],
+    files: ['pick', 'pick-folder', 'export'],
+    open: ['url'],
     compose: ['mail', 'message'],
     transcribe: ['file', 'languages'],
     music: ['search', 'playlists', 'now', 'play', 'pause', 'next', 'previous'],
@@ -160,6 +161,9 @@ export default async function verifyDeviceBridge() {
   await assert.rejects(invoke('transcribe', 'file', { path: '/home/dsh' }), /speech recognition/i);
   await assert.rejects(invoke('music', 'playlists'), /music (library|access)/i);
   await assert.rejects(invoke('files', 'pick', { types: ['public.folder'] }), /folder type/i);
+  await assert.rejects(invoke('files', 'pick-folder', { path: '/home/dsh' }), /no (flags|arguments|parameters)/i);
+  await assert.rejects(invoke('open', 'url', { url: 'file:///unavailable' }), /opens only/i);
+  await assert.rejects(invoke('open', 'url', { url: 'https://example.org/a b' }), /without spaces/i);
   await assert.rejects(invoke('files', 'export', { paths: [] }), /export needs 'paths'/i);
   await assert.rejects(invoke('compose', 'mail'), /mail needs at least one/i);
   await assert.rejects(invoke('compose', 'message'), /message needs at least one/i);
