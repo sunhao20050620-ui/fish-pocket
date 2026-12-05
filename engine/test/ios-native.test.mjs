@@ -1054,6 +1054,31 @@ test('weather renders a daily forecast and warns that a day is stamped in UTC', 
   assert.doesNotThrow(() => render({ days: [{}] }));
 });
 
+test('weather preserves Open-Meteo attribution and describes daily maxima correctly', () => {
+  const envelope = {
+    ...WEATHER_ENVELOPE,
+    attribution: { service: 'Open-Meteo', legalURL: 'https://open-meteo.com/en/terms' },
+  };
+  const daily = TOOLS.weather.output.render({ action: 'daily' }, {
+    ...envelope,
+    days: [{
+      date: '2026-12-04T16:00:00Z', high: 25.7, low: 17.5,
+      precipitationChance: 0.82, precipitationAmount: 3, windSpeed: 19,
+    }],
+    total: 10,
+    truncated: true,
+  })[0].text;
+  assert.match(daily, /peak hourly precipitation chance 82%, total 3\.0 mm  max wind 19 km\/h/);
+  assert.match(daily, /the first 1 of the 10 days Open-Meteo returned/);
+  assert.equal(daily.split('\n').at(-1), 'Weather data: Open-Meteo — https://open-meteo.com/en/terms');
+
+  const current = TOOLS.weather.output.render({ action: 'current' }, {
+    ...envelope,
+    current: { date: '2026-12-04T16:00:00Z', temperature: 0 },
+  })[0].text;
+  assert.doesNotMatch(current, /daylight|dark|Apple Weather/);
+});
+
 test('browser needs a conversation, and says so before reaching the addon', async () => {
   await assert.rejects(
     DEFINITIONS.browser.execute({ action: 'read' }, { signal: new AbortController().signal }),

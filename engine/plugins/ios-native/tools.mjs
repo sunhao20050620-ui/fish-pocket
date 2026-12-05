@@ -1656,8 +1656,9 @@ const files = defineTool({
 const weather = defineTool({
   name: 'weather',
   description:
-    'Current conditions and forecasts for a point on the map, from Apple Weather. It needs no '
-    + 'permission because it never reads where the user is: every call takes COORDINATES. For "the '
+    'Current conditions and forecasts for a point on the map. Every call takes COORDINATES and '
+    + 'sends that point to the forecast provider, Apple Weather or Open-Meteo. On iOS 15, '
+    + 'coordinates are rounded to two decimal places before going to Open-Meteo. For "the '
     + 'weather here" get them from `location` `current` first (that one does need the user\'s '
     + 'permission); for a named place use `location` `geocode` or `maps` `search` and choose the '
     + 'result you meant. A place name is not accepted here.\n'
@@ -1668,9 +1669,10 @@ const weather = defineTool({
     + 'and chance of precipitation are fractions from 0 to 1. Wind direction is the bearing the '
     + 'wind comes FROM. Every time is UTC, not the local time at that place — convert before '
     + 'telling the user an hour. A day in `daily` is stamped with the UTC instant its local '
-    + 'midnight falls on, so for places east of Greenwich the date reads one day early.\n'
-    + 'The result ends with a "Weather data:" line naming the source and its legal page. Apple\'s '
-    + 'licence requires that credit wherever the data is shown, so keep that line whenever you '
+    + 'midnight falls on, so for places east of Greenwich the date reads one day early. '
+    + 'Open-Meteo daily precipitation probability and wind are the highest values during that day.\n'
+    + 'The result ends with a "Weather data:" line naming the source and its legal page. '
+    + 'Keep that credit whenever you '
     + 'relay a forecast.',
   parameters: {
     action: {
@@ -1696,6 +1698,7 @@ const weather = defineTool({
       const stamp = (iso) => (typeof iso === 'string' ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : '?');
       const sky = (entry) => entry.conditionDescription ?? entry.condition ?? 'unknown conditions';
       const zone = value.timeZone ?? 'UTC';
+      const source = value.attribution?.service;
       // The credit is the last line of every shape, including the empty ones: the
       // licence attaches it to the data's source, not to how much data came back.
       const credit = value.attribution
@@ -1707,6 +1710,7 @@ const weather = defineTool({
         if (!now) return text(['No current conditions came back for that point.', ...credit].join('\n'));
         const wind = now.wind ?? {};
         const gust = typeof wind.gust === 'number' ? `, gusts ${number(wind.gust)} km/h` : '';
+        const daylight = typeof now.isDaylight === 'boolean' ? (now.isDaylight ? ', daylight' : ', dark') : '';
         return text([
           `${stamp(now.date)} ${zone}: ${sky(now)}, ${number(now.temperature, 1)}°C`
             + ` (feels like ${number(now.apparentTemperature, 1)}°C)`,
@@ -1714,7 +1718,7 @@ const weather = defineTool({
           `humidity ${percent(now.humidity)}, cloud cover ${percent(now.cloudCover)},`
             + ` dew point ${number(now.dewPoint, 1)}°C`,
           `pressure ${number(now.pressure)} hPa, visibility ${number(now.visibility, 1)} km,`
-            + ` UV index ${number(now.uvIndex)}, ${now.isDaylight ? 'daylight' : 'dark'}`,
+            + ` UV index ${number(now.uvIndex)}${daylight}`,
           ...credit,
         ].join('\n'));
       }
@@ -1724,6 +1728,7 @@ const weather = defineTool({
       if (entries.length === 0) {
         return text([`No ${hourly ? 'hourly' : 'daily'} forecast came back for that point.`, ...credit].join('\n'));
       }
+      const openMeteo = source === 'Open-Meteo';
       const lines = hourly
         ? entries.map((hour) => `${stamp(hour.date)}  ${number(hour.temperature, 1)}°C`
             + ` (feels ${number(hour.apparentTemperature, 1)}°C)  ${sky(hour)}`
@@ -1737,16 +1742,19 @@ const weather = defineTool({
               ...(day.sunrise ? [`sunrise ${stamp(day.sunrise).slice(11)}`] : []),
               ...(day.sunset ? [`sunset ${stamp(day.sunset).slice(11)}`] : []),
             ].join(' ');
+          const precipitation = openMeteo
+            ? `peak hourly precipitation chance ${percent(day.precipitationChance)}, total ${number(day.precipitationAmount, 1)} mm`
+            : `precipitation ${percent(day.precipitationChance)} ${number(day.precipitationAmount, 1)} mm`;
+          const wind = openMeteo ? 'max wind' : 'wind';
             return `${stamp(day.date)}  ${number(day.low, 1)} to ${number(day.high, 1)}°C  ${sky(day)}`
-              + `  precipitation ${percent(day.precipitationChance)} ${number(day.precipitationAmount, 1)} mm`
-              + `  wind ${number(day.windSpeed)} km/h  UV ${number(day.uvIndex)}${sun ? `  ${sun}` : ''}`;
+              + `  ${precipitation}  ${wind} ${number(day.windSpeed)} km/h  UV ${number(day.uvIndex)}${sun ? `  ${sun}` : ''}`;
           });
       lines.unshift(hourly
         ? `Hour by hour, times in ${zone}:`
         : `Day by day. Each line starts with the ${zone} instant that day begins at that place`
           + ' (its local midnight), so the date can read a day early:');
       if (value.truncated) {
-        lines.push(`… the first ${entries.length} of the ${value.total} ${hourly ? 'hours' : 'days'} Apple Weather returned`);
+        lines.push(`… the first ${entries.length} of the ${value.total} ${hourly ? 'hours' : 'days'} ${source ?? 'the weather service'} returned`);
       }
       return text([...lines, ...credit].join('\n'));
     },

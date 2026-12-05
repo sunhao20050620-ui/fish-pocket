@@ -24,6 +24,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         return true
     }
 
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        (window?.rootViewController as? LegacyViewController)?.refreshShareImports()
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
@@ -40,6 +44,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private static let deepSeekLoginHandler = "fishPocketDeepSeekLogin"
 
     private let engine = LegacyEngine.shared
+    private let shareButton = UIButton(type: .system)
     private let overlay = UIView()
     private let status = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -52,6 +57,11 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         scripts.add(messages, name: Self.deepSeekLoginHandler)
         return WKWebView(frame: .zero, configuration: configuration)
     }()
+    private lazy var shareImport = LegacyShareImport(owner: self, webView: webView) { [weak self] in
+        guard let self, self.overlay.isHidden, let url = self.webView.url, self.isEnginePage(url),
+              let port = url.port else { return nil }
+        return "http://127.0.0.1:\(port)"
+    }
     private var observation: AnyCancellable?
     private var engineURL: URL?
     private var loading: WKNavigation?
@@ -84,8 +94,18 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         nativeSettings.configuration = nativeSettingsStyle
         nativeSettings.accessibilityIdentifier = "fish-pocket-native-settings"
         nativeSettings.addTarget(self, action: #selector(openNativeSettings), for: .touchUpInside)
-        nativeSettings.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(nativeSettings)
+
+        shareButton.configuration = .plain()
+        shareButton.accessibilityIdentifier = "fish-pocket-import"
+        shareButton.addTarget(self, action: #selector(openShareImport), for: .touchUpInside)
+        shareImport.countChanged = { [weak self] count in
+            self?.shareButton.configuration?.title = count > 0 ? "导入（\(count)）" : "导入"
+        }
+        refreshShareImports()
+
+        let toolbar = UIStackView(arrangedSubviews: [shareButton, nativeSettings])
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(toolbar)
 
         status.textAlignment = .center
         status.numberOfLines = 0
@@ -105,14 +125,14 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         let safeArea = overlay.safeAreaLayoutGuide
         let webArea = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            nativeSettings.topAnchor.constraint(equalTo: webArea.topAnchor),
-            nativeSettings.trailingAnchor.constraint(equalTo: webArea.trailingAnchor, constant: -8),
-            nativeSettings.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            webView.topAnchor.constraint(equalTo: nativeSettings.bottomAnchor),
+            toolbar.topAnchor.constraint(equalTo: webArea.topAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: webArea.trailingAnchor, constant: -8),
+            toolbar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
             webView.bottomAnchor.constraint(equalTo: webArea.bottomAnchor),
             webView.leadingAnchor.constraint(equalTo: webArea.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: webArea.trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: nativeSettings.bottomAnchor),
+            overlay.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
             overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -124,6 +144,14 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
 
         observation = engine.$phase.sink { [weak self] phase in self?.render(phase) }
         engine.start()
+    }
+
+    func refreshShareImports() {
+        if isViewLoaded { shareImport.refresh() }
+    }
+
+    @objc private func openShareImport() {
+        shareImport.open()
     }
 
     private func render(_ phase: LegacyEngine.Phase) {

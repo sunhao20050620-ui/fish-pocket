@@ -2,6 +2,7 @@
 # Build the pinned FFmpeg into vendor/ffmpeg/FFmpeg.xcframework: one dynamic
 # framework (device + simulator) holding FFmpeg's libraries and the ffmpeg and
 # ffprobe programs as functions (native/ffmpeg: tool.c, the patch, the prefix).
+# Use --ios15 to build against iOS 15.0 in vendor/ffmpeg/ios15.
 #
 # Licence: LGPL 2.1 or later only. No --enable-gpl, no --enable-nonfree, no
 # external libraries but the system's: H.264/HEVC encoding goes through
@@ -15,9 +16,19 @@
 set -euo pipefail
 version="9.0.2"
 sha256="8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
+ios_deployment=17.0
+variant_dir=''
+case "$#:${1:-}" in
+  0:) ;;
+  1:--ios15)
+    ios_deployment=15.0
+    variant_dir=/ios15
+    ;;
+  *) echo "usage: $0 [--ios15]" >&2; exit 2 ;;
+esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
 native="$root/native/ffmpeg"
-dir="$root/vendor/ffmpeg"
+dir="$root/vendor/ffmpeg$variant_dir"
 tarball="$dir/ffmpeg-$version.tar.xz"
 src="$dir/ffmpeg-$version"
 jobs="$(sysctl -n hw.ncpu)"
@@ -45,8 +56,8 @@ components=(
 
 # slice  sdk  minimum-version flag
 slices=(
-  "ios-arm64 iphoneos -miphoneos-version-min=17.0"
-  "ios-arm64-simulator iphonesimulator -mios-simulator-version-min=17.0"
+  "ios-arm64 iphoneos -miphoneos-version-min=$ios_deployment"
+  "ios-arm64-simulator iphonesimulator -mios-simulator-version-min=$ios_deployment"
 )
 frameworks=()
 for entry in "${slices[@]}"; do
@@ -106,7 +117,7 @@ for entry in "${slices[@]}"; do
   /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string io.github.imsai-sh.fish-pocket.ffmpeg" \
     -c "Add :CFBundleName string FFmpeg" -c "Add :CFBundleExecutable string FFmpeg" \
     -c "Add :CFBundlePackageType string FMWK" -c "Add :CFBundleShortVersionString string $version" \
-    -c "Add :CFBundleVersion string $version" -c "Add :MinimumOSVersion string 17.0" \
+    -c "Add :CFBundleVersion string $version" -c "Add :MinimumOSVersion string $ios_deployment" \
     -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $platform" "$plist" >/dev/null
   # LGPL: the licence travels with the library.
   cp "$src/COPYING.LGPLv2.1" "$out/FFmpeg.framework/LICENSE"

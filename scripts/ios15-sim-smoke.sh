@@ -73,8 +73,62 @@ verify_device_bridge() {
   mkdir -p "$inbox"
   cat > "$inbox/device-smoke.tmp" <<'NODE'
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { capabilities, invoke } from '/opt/dsh/nodejs-project/plugins/ios-native/binding.mjs';
-import { COMMANDS } from '/opt/dsh/nodejs-project/runtime/shell.mjs';
+import { COMMANDS, shell } from '/opt/dsh/nodejs-project/runtime/shell.mjs';
+
+async function verifyLocalTools() {
+  for (const command of ['git', 'python3', 'pip', 'ffmpeg', 'ffprobe']) {
+    assert.ok(COMMANDS.has(command), `The shell did not register ${command}`);
+  }
+  const cwd = await fs.mkdtemp('/home/dsh/.ios/debug/tool-smoke-');
+  async function run(command) {
+    const result = await shell().exec(command, { cwd });
+    assert.equal(result.exitCode, 0, `${command}: ${result.stderr}`);
+    return result.stdout.trim();
+  }
+
+  try {
+    await fs.writeFile(`${cwd}/sample.pcm`, Buffer.alloc(800));
+    await run('git init -q');
+    await run('git add sample.pcm');
+    assert.equal(await run('git status --short'), 'A  sample.pcm');
+    await run('git -c user.name=Smoke -c user.email=smoke@example.invalid commit -q -m "test commit"');
+    assert.equal(await run('git log -1 --format=%s'), 'test commit');
+
+    const python = await run(`python3 -c 'import json, sqlite3, ssl; print(json.dumps({"sqlite": sqlite3.connect(":memory:").execute("select 6*7").fetchone()[0], "ssl": ssl.OPENSSL_VERSION}))'`);
+    assert.equal(JSON.parse(python).sqlite, 42);
+    assert.match(JSON.parse(python).ssl, /OpenSSL/i);
+    assert.match(await run('pip --version'), /pip .+ \(python 3\.15\)/);
+
+    await run('ffmpeg -nostdin -v error -f s16le -ar 8000 -ac 1 -i sample.pcm -c:a pcm_s16le sample.wav');
+    const probe = await run('ffprobe -v error -show_entries stream=codec_name,sample_rate -of json sample.wav');
+    assert.deepEqual(JSON.parse(probe).streams, [{ codec_name: 'pcm_s16le', sample_rate: '8000' }]);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+}
+
+async function probeLiveWeather() {
+  const coordinates = { latitude: 31.23, longitude: 121.47 };
+  const checks = [
+    ['current', coordinates, null],
+    ['hourly', { ...coordinates, hours: 2 }, 'hours'],
+    ['daily', { ...coordinates, days: 2 }, 'days'],
+  ];
+  const results = await Promise.all(checks.map(async ([operation, args, key]) => {
+    try {
+      const forecast = await invoke('weather', operation, args);
+      assert.equal(forecast.attribution.service, 'Open-Meteo');
+      if (key) assert.equal(forecast[key].length, 2);
+      else assert.equal(typeof forecast.current.temperature, 'number');
+      return { operation, status: 'passed' };
+    } catch (error) {
+      return { operation, status: 'failed', message: error.message };
+    }
+  }));
+  await fs.writeFile('/home/dsh/.ios/debug/weather-live.json', JSON.stringify(results, null, 2));
+}
 
 export default async function verifyDeviceBridge() {
   const catalog = capabilities();
@@ -92,6 +146,7 @@ export default async function verifyDeviceBridge() {
     compose: ['mail', 'message'],
     transcribe: ['file', 'languages'],
     music: ['search', 'playlists', 'now', 'play', 'pause', 'next', 'previous'],
+    weather: ['current', 'hourly', 'daily'],
   };
   for (const [capability, operations] of Object.entries(restored)) {
     for (const operation of operations) {
@@ -108,20 +163,26 @@ export default async function verifyDeviceBridge() {
   await assert.rejects(invoke('files', 'export', { paths: [] }), /export needs 'paths'/i);
   await assert.rejects(invoke('compose', 'mail'), /mail needs at least one/i);
   await assert.rejects(invoke('compose', 'message'), /message needs at least one/i);
+  await assert.rejects(invoke('weather', 'current', { latitude: 91, longitude: 0 }), /latitude.*between/);
+  await assert.rejects(invoke('weather', 'daily', { latitude: 0, longitude: 0, days: 11 }), /days.*from 1 to 10/);
 
   const info = await invoke('device', 'info');
   assert.match(info.model, /iPhone/);
   assert.match(info.systemVersion, /^\d+\.\d+/);
+  await verifyLocalTools();
+  await probeLiveWeather();
   return 'device bridge verified';
 }
 NODE
   mv "$inbox/device-smoke.tmp" "$inbox/device-smoke.mjs"
 
-  for ((attempt = 0; attempt < 20; attempt++)); do
+  for ((attempt = 0; attempt < 120; attempt++)); do
     if [[ -s "$result" ]]; then
       cp "$result" "$out/device-bridge.txt"
       if grep -Fxq "'device bridge verified'" "$out/device-bridge.txt"; then
-        echo "Fish Pocket registered the device command and read device info."
+        echo "Fish Pocket verified device capabilities, a local Git commit, Python SSL and SQLite, pip, and FFmpeg WAV conversion and probing."
+        cp "$inbox/weather-live.json" "$out/weather-live.json"
+        cat "$out/weather-live.json"
         return 0
       fi
       cat "$out/device-bridge.txt" >&2

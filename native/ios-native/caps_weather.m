@@ -1,11 +1,9 @@
-// weather: current conditions and forecasts for a coordinate, from WeatherKit.
+// weather: current conditions and forecasts for a coordinate.
 //
 // **Nothing here reads where the user is.** Every operation takes a latitude and
 // a longitude the caller names, which is why this capability has no permission
-// and no switch: it is Apple's servers answering a question about a point on the
-// map. "The weather here" is a `location` question first and a `weather`
-// question second, exactly as "near me" is for `maps`, and keeping them apart
-// means "will it rain in Chengdu tomorrow" costs no privacy at all.
+// and no switch. "The weather here" is a `location` question first and a
+// `weather` question second, exactly as "near me" is for `maps`.
 //
 // This file is only a shim. WeatherKit has no Objective-C interface
 // (DshWeatherBridge.h says why), so the framework call happens in Swift and this
@@ -14,6 +12,11 @@
 // refused with.
 #import "dsh_ios_native.h"
 #import "DshWeatherBridge.h"
+#import <CoreFoundation/CoreFoundation.h>
+#import <math.h>
+#if defined(DSH_IOS15_LEGACY)
+#import "DshLegacyWeatherProvider.h"
+#endif
 
 static const NSInteger kDefaultHours = 24;
 /// Ten days of hours, the same horizon as the daily forecast. WeatherKit does not
@@ -63,7 +66,11 @@ void DshWeatherSetProvider(id<DshWeatherProviding> provider) {
 id<DshWeatherProviding> DshWeatherCurrentProvider(void) {
   __block id<DshWeatherProviding> provider;
   dispatch_sync(provider_queue(), ^{ provider = sProvider; });
+#if defined(DSH_IOS15_LEGACY)
+  return provider ?: DshLegacyWeatherProvider();
+#else
   return provider;
+#endif
 }
 
 /// The sentence a failed request is reported with: WeatherKit's own text, with
@@ -87,10 +94,16 @@ static NSString *failure_message(NSError *error) {
 }
 
 /// Read the point, or set `error` to the reason there is none.
+static BOOL is_finite_number(id value) {
+  return [value isKindOfClass:NSNumber.class] &&
+      CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID() &&
+      isfinite([value doubleValue]);
+}
+
 static BOOL read_coordinate(NSDictionary *args, NSString *op,
                             double *latitude, double *longitude, NSString **error) {
   NSNumber *lat = args[@"latitude"], *lon = args[@"longitude"];
-  if (![lat isKindOfClass:NSNumber.class] || ![lon isKindOfClass:NSNumber.class]) {
+  if (!is_finite_number(lat) || !is_finite_number(lon)) {
     // Says where coordinates come from, because the natural next move for a
     // caller holding only a city name is to pass the name, and that is refused
     // here for the reason `maps` refuses it: resolving a name is picking one
@@ -125,12 +138,12 @@ static BOOL read_count(NSDictionary *args, NSString *key, NSInteger fallback, NS
     *count = fallback;
     return YES;
   }
-  if (![requested isKindOfClass:NSNumber.class] ||
-      [(NSNumber *)requested integerValue] < 1 || [(NSNumber *)requested integerValue] > max) {
-    *error = [NSString stringWithFormat:@"'%@' must be a number from 1 to %ld", key, (long)max];
+  double value = is_finite_number(requested) ? [requested doubleValue] : 0;
+  if (value < 1 || value > max || value != floor(value)) {
+    *error = [NSString stringWithFormat:@"'%@' must be a whole number from 1 to %ld", key, (long)max];
     return NO;
   }
-  *count = [(NSNumber *)requested integerValue];
+  *count = (NSInteger)value;
   return YES;
 }
 

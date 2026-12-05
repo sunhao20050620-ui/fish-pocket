@@ -16,6 +16,7 @@
 #import "dsh_ios_native.h"
 #import "DshNativeCapabilities.h"
 #import "DshNativeAudit.h"
+#import "DshWeatherBridge.h"
 #import "eventkit_shared.h"
 #if !defined(DSH_IOS15_LEGACY)
 // alarm, weather, browser, call and deskpet are the capabilities implemented in Swift (AlarmKit
@@ -23,7 +24,6 @@
 // app's), so their declarations live with their bridges, not in the shared header the other
 // capabilities use.
 #import "DshAlarmBridge.h"
-#import "DshWeatherBridge.h"
 #import "DshBrowserBridge.h"
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
@@ -150,11 +150,11 @@ static const dsh_capability CAPABILITIES[] = {
   // stopping playback is audible to the whole room, so it obeys the write policy.
   {"music",    dsh_native_music,    {"search", "playlists", "play", "pause", "next", "previous", "now", NULL},
    "music", {"play", "pause", "next", "previous", NULL}, false},
-#if !defined(DSH_IOS15_LEGACY)
-  // Apple's forecast for a coordinate the caller already has. It never reads
+  // Forecast for a coordinate the caller already has. It never reads
   // the user's position — "weather here" is `location` first, then this — so
-  // there is no permission to grant. Swift behind DshWeatherBridge.h.
+  // there is no separate system location permission to grant.
   {"weather",  dsh_native_weather,  {"current", "hourly", "daily", NULL}, NULL, {NULL}, false},
+#if !defined(DSH_IOS15_LEGACY)
   // The conversation's own browser (Workbench → Browser): open a page, read it,
   // click and type, look at it, and the rest of what a browser can do. It
   // reaches nothing of the user's own: the browser keeps its sign-ins in a store

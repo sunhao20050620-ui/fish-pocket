@@ -494,15 +494,23 @@ targets:
     scheme: {}
     sources:
       - path: DshIOS15
+        excludes: [LegacyShareComposer.js]
+      - path: DshIOS15/LegacyShareComposer.js
+        buildPhase: resources
       - path: DshIOS/EnginePaths.swift
       - path: DshIOS/Native/NativeBridge.swift
       - path: DshIOS/Native/NativeAuditEntry.swift
       - path: DshIOS/Assets.xcassets
+      - path: Shared/LegacyShareInbox.swift
       - path: build/nodejs-project
         type: folder
         buildPhase: resources
       - path: ../native/root/binding.c
       - path: ../native/image
+      - path: ../native/git
+      - path: ../native/python
+        compilerFlags: [-Wno-quoted-include-in-framework-header]
+      - path: ../native/ffmpeg/binding.c
       - path: ../native/ios-native
         includes:
           - ios_native.m
@@ -524,10 +532,21 @@ targets:
           - caps_compose.m
           - caps_files.m
           - caps_music.m
+          - caps_weather.m
+          - caps_weather_legacy.m
     dependencies:
       - target: DshRoot
       - framework: ../vendor/nodejs-mobile/rooted/NodeMobile.xcframework
         embed: true
+      - framework: ../vendor/python/rooted/Python.xcframework
+        embed: true
+      - framework: ../vendor/ffmpeg/ios15/FFmpeg.xcframework
+        embed: true
+      - framework: ../vendor/libgit2/ios15/Libgit2.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: libz.tbd
+      - sdk: libiconv.tbd
       - sdk: CoreGraphics.framework
       - sdk: ImageIO.framework
       - sdk: WebKit.framework
@@ -545,12 +564,22 @@ targets:
       - sdk: MessageUI.framework
       - sdk: UniformTypeIdentifiers.framework
       - sdk: MediaPlayer.framework
+      - sdk: QuickLook.framework
+    postBuildScripts:
+      - name: Install Python standard library
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          source "$PROJECT_DIR/../vendor/python/rooted/Python.xcframework/build/utils.sh"
+          export EXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+          install_python ../vendor/python/rooted/Python.xcframework
     info:
       path: DshIOS15/Info.plist
       properties:
         CFBundleDisplayName: Fish Pocket
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        DshAppGroup: $(DSH_IOS15_APP_GROUP)
         UILaunchScreen: {}
         NSCalendarsUsageDescription: 让智能体按你的要求查看和安排日程。相关内容可能随对话发送给你选择的模型服务商。
         NSCalendarsFullAccessUsageDescription: 让智能体按你的要求查看和安排日程。相关内容可能随对话发送给你选择的模型服务商。
@@ -569,11 +598,55 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15
+        CURRENT_PROJECT_VERSION: "13"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        DSH_IOS15_APP_GROUP: ""
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../vendor/nodejs-mobile/ios/include/node", "$(SRCROOT)/../native/ios-native", "$(SRCROOT)/../native/root"]
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/../vendor/nodejs-mobile/ios/include/node", "$(SRCROOT)/../vendor/libgit2/ios15/ios-arm64/include", "$(SRCROOT)/../native/ios-native", "$(SRCROOT)/../native/root"]
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/DshIOS15/Bridging-Header.h"
-        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "DSH_IMAGE_LINKED=1", "DSH_IOS_NATIVE_LINKED=1", "DSH_IOS15_LEGACY=1"]
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "DSH_GIT_LINKED=1", "DSH_IMAGE_LINKED=1", "DSH_IOS_NATIVE_LINKED=1", "DSH_IOS15_LEGACY=1"]
+  # Standalone extension for distributions that provision a shared App Group.
+  # Embed it and set DshAppGroup with the matching entitlement in the host only
+  # when both targets are signed for that group.
+  DshIOS15Share:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    scheme: {}
+    sources:
+      - path: DshIOS15Share
+      - path: Shared/LegacyShareInbox.swift
+    info:
+      path: DshIOS15Share/Info.plist
+      properties:
+        CFBundleDisplayName: Fish Pocket
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        DshAppGroup: $(DSH_IOS15_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationDictionaryVersion: 2
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 5
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
+    entitlements:
+      path: DshIOS15Share/DshIOS15Share.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(DSH_IOS15_APP_GROUP)"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15.Share
+        CURRENT_PROJECT_VERSION: "13"
+        DSH_IOS15_APP_GROUP: group.com.wsw.dsh-ios.legacy15
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
   # The engine's filesystem view (native/root): libc's path functions, and libSystem re-exported.
   DshRoot:
     type: framework

@@ -68,6 +68,10 @@ def package(app, ipa):
     for relative in (
         "Frameworks/DshRoot.framework/DshRoot",
         "Frameworks/NodeMobile.framework/NodeMobile",
+        "Frameworks/Python.framework/Python",
+        "Frameworks/FFmpeg.framework/FFmpeg",
+        "python/lib/python3.15/os.py",
+        "LegacyShareComposer.js",
         "nodejs-project/main.mjs",
         "nodejs-project/ios15-web-compat.js",
     ):

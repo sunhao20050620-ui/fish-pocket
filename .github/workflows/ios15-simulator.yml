@@ -15,7 +15,7 @@ concurrency:
 jobs:
   smoke:
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Prepare diagnostics
         run: |
@@ -39,6 +39,12 @@ jobs:
           uname -m | grep -x arm64
           xcrun simctl list runtimes | tee "$SIM_ARTIFACTS/runtimes.txt"
 
+      - name: Test the iOS 15 weather provider
+        run: |
+          xcrun clang -fobjc-arc -framework Foundation -framework CoreFoundation \
+            scripts/test-ios15-weather.m -o "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
+          "$RUNNER_TEMP/fish-pocket-ios15-weather-test"
+
       - name: Restore NodeMobile
         id: nodejs-mobile
         uses: actions/cache@v5
@@ -57,6 +63,25 @@ jobs:
           slice=vendor/nodejs-mobile/rooted/NodeMobile.xcframework/ios-arm64-simulator
           xcrun lipo "$slice/NodeMobile.framework/NodeMobile" -verify_arch arm64
           scripts/check-root-imports.sh
+
+      - name: Restore CPython and iOS 15 tool frameworks
+        id: legacy-tools
+        uses: actions/cache@v5
+        with:
+          path: |
+            vendor/python/ios
+            vendor/python/rooted
+            vendor/libgit2/ios15/Libgit2.xcframework
+            vendor/libgit2/ios15/ios-arm64/include
+            vendor/ffmpeg/ios15/FFmpeg.xcframework
+          key: ios15-tools-${{ runner.arch }}-${{ hashFiles('scripts/fetch-python.sh', 'scripts/build-libgit2.sh', 'scripts/build-ffmpeg.sh', 'native/ffmpeg/**') }}
+
+      - name: Prepare native tools for iOS 15
+        if: steps.legacy-tools.outputs.cache-hit != 'true'
+        run: |
+          scripts/fetch-python.sh
+          scripts/build-libgit2.sh --ios15
+          scripts/build-ffmpeg.sh --ios15
 
       - name: Assemble the on-device engine
         run: scripts/build-engine.sh

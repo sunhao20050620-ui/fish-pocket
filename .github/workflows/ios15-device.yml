@@ -8,7 +8,17 @@ on:
       - .github/workflows/ios15-device.yml
       - app/project.yml
       - app/DshIOS15/**
+      - app/DshIOS15Share/**
+      - app/Shared/LegacyShareInbox.swift
+      - engine/**
       - native/ios-native/**
+      - native/git/**
+      - native/python/**
+      - native/ffmpeg/**
+      - scripts/build-ffmpeg.sh
+      - scripts/build-libgit2.sh
+      - scripts/fetch-python.sh
+      - scripts/package-ios15.py
       - scripts/prepare-ios15-web.mjs
       - scripts/ios15-menu-position.mjs
       - scripts/ios15-thinking-style.mjs
@@ -24,7 +34,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
 
@@ -54,6 +64,25 @@ jobs:
 
       - name: Check NodeMobile imports
         run: scripts/check-root-imports.sh
+
+      - name: Restore CPython and iOS 15 tool frameworks
+        id: legacy-tools
+        uses: actions/cache@v5
+        with:
+          path: |
+            vendor/python/ios
+            vendor/python/rooted
+            vendor/libgit2/ios15/Libgit2.xcframework
+            vendor/libgit2/ios15/ios-arm64/include
+            vendor/ffmpeg/ios15/FFmpeg.xcframework
+          key: ios15-tools-${{ runner.arch }}-${{ hashFiles('scripts/fetch-python.sh', 'scripts/build-libgit2.sh', 'scripts/build-ffmpeg.sh', 'native/ffmpeg/**') }}
+
+      - name: Prepare native tools for iOS 15
+        if: steps.legacy-tools.outputs.cache-hit != 'true'
+        run: |
+          scripts/fetch-python.sh
+          scripts/build-libgit2.sh --ios15
+          scripts/build-ffmpeg.sh --ios15
 
       - name: Assemble the on-device engine
         run: scripts/build-engine.sh
@@ -87,6 +116,11 @@ jobs:
           python3 scripts/package-ios15.py \
             "$RUNNER_TEMP/fish-pocket-ios15/Build/Products/Release-iphoneos/DshIOS15.app" \
             "$RUNNER_TEMP/Fish-Pocket-iOS15.ipa"
+
+      - name: Compile the optional share extension
+        working-directory: app
+        run: |
+          xcodebuild -project DshIOS.xcodeproj -scheme DshIOS15Share +            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' +            -derivedDataPath "$RUNNER_TEMP/fish-pocket-ios15" -skipPackagePluginValidation +            ARCHS=arm64 IPHONEOS_DEPLOYMENT_TARGET=15.0 CODE_SIGNING_ALLOWED=NO +            build -quiet
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4

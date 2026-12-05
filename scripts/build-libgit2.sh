@@ -2,13 +2,24 @@
 # Build the pinned libgit2 as static libraries into vendor/libgit2:
 #   Libgit2.xcframework  device + simulator slices, linked into the app
 #   macos/               host slice, for engine/native's host build and tests
+# Use --ios15 to build the iOS 15.0 device and simulator slices in vendor/libgit2/ios15.
 # HTTPS goes through Security.framework (SecureTransport); no SSH yet.
 # libgit2 is GPLv2 with the linking exception: it is linked unmodified.
 set -euo pipefail
 version="1.9.7"
 sha256="1a4fbe7589e814777ae76b64734ad80f4ecad22cd33a22682a2aaea4ae5375e7"
+ios_deployment=17.0
+variant_dir=''
+case "$#:${1:-}" in
+  0:) ;;
+  1:--ios15)
+    ios_deployment=15.0
+    variant_dir=/ios15
+    ;;
+  *) echo "usage: $0 [--ios15]" >&2; exit 2 ;;
+esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
-dir="$root/vendor/libgit2"
+dir="$root/vendor/libgit2$variant_dir"
 tarball="$dir/libgit2-$version.tar.gz"
 src="$dir/libgit2-$version"
 # A pinned CMake from PyPI when none is installed; nothing lands on PATH.
@@ -32,16 +43,17 @@ rename="$dir/llhttp-prefix.h"
     | sort -u | sed -E 's/.*/#define & dsh_git_&/'
 } > "$rename"
 
-# slice  sysroot  system-name
+# slice  sysroot  system-name  deployment-target
 slices=(
-  "ios-arm64 iphoneos iOS"
-  "ios-arm64-simulator iphonesimulator iOS"
-  "macos macosx Darwin"
+  "ios-arm64 iphoneos iOS $ios_deployment"
+  "ios-arm64-simulator iphonesimulator iOS $ios_deployment"
 )
+if [ "$ios_deployment" = 17.0 ]; then
+  slices+=("macos macosx Darwin 13.0")
+fi
 for entry in "${slices[@]}"; do
-  read -r slice sysroot system <<<"$entry"
+  read -r slice sysroot system deployment <<<"$entry"
   build="$dir/build/$slice"
-  deployment=$([ "$system" = iOS ] && echo 17.0 || echo 13.0)
   "${cmake[@]}" -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_SYSTEM_NAME="$system" -DCMAKE_OSX_SYSROOT="$sysroot" -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment" -DCMAKE_INSTALL_PREFIX="$dir/$slice" \
