@@ -207,7 +207,7 @@ final class LegacyBrowserPage: NSObject, WKNavigationDelegate, WKUIDelegate {
             arguments = ["index": index ?? 0, "text": args["text"] as? String ?? ""]
         default:
             script = """
-            if (index !== null && !globalThis.__dshBrowser.indexed()) await globalThis.__dshBrowser.read();
+            if (!globalThis.__dshBrowser.indexed()) await globalThis.__dshBrowser.read();
             return await globalThis.__dshBrowser.scroll(down, pages, undefined, index ?? undefined);
             """
             arguments = [
