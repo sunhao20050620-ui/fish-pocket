@@ -35,7 +35,7 @@ import SwiftUI
         DshNativeSetBridge(shared)
     }
 
-    /// iOS 15 的 AppDelegate 自己持有窗口，不经 UIWindowScene。
+    /// iOS 15 场景打开时优先使用最近激活的窗口。
     static func install(window: UIWindow) {
         shared.legacyWindow = window
         install()
@@ -44,14 +44,13 @@ import SwiftUI
     /// 旧版用登记的窗口，其他版本优先前台场景，没有就退而求其次。
     private static func topViewController() -> UIViewController? {
         let window: UIWindow?
-        if let legacyWindow = shared.legacyWindow {
-            guard legacyWindow.isKeyWindow, !legacyWindow.isHidden,
-                  UIApplication.shared.applicationState == .active else { return nil }
+        if let legacyWindow = shared.legacyWindow, legacyWindow.isKeyWindow, !legacyWindow.isHidden,
+           legacyWindow.windowScene?.activationState == .foregroundActive {
             window = legacyWindow
         } else {
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-            window = scene?.keyWindow
+            window = scenes.filter { $0.activationState == .foregroundActive }.compactMap(\.keyWindow).first
+                ?? (shared.legacyWindow == nil ? scenes.first?.keyWindow : nil)
         }
         guard var top = window?.rootViewController else { return nil }
         while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }

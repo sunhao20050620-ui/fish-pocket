@@ -427,7 +427,11 @@ const openUrl = defineTool({
     + 'asked you to take them somewhere; to merely offer a link, write a Markdown link in your '
     + 'reply instead, which works for any scheme and leaves the choice to them. Only a short list '
     + 'of schemes is allowed, which varies by app version. On iOS 15, web links, '
-    + 'Apple Maps, email drafts and App Store product pages ask the user to confirm first.',
+    + 'Apple Maps, email drafts, App Store product pages and Shortcuts links ask the user to '
+    + 'confirm first. On iOS 15, use `shortcuts://` to open Shortcuts, or '
+    + '`shortcuts://run-shortcut?name=<URL-encoded name>` to run a shortcut the user already has. '
+    + 'Use the exact name the user supplies, with no shortcut input or callback fields. '
+    + 'Report that the link opened. Shortcuts does not return its result to this tool.',
   parameters: {
     url: { type: 'string', description: 'the URL, with its scheme', required: true },
   },

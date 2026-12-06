@@ -9,23 +9,17 @@ import WebKit
 @main
 @MainActor
 final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    var window: UIWindow?
-
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        self.window = window
-        NativeBridge.install(window: window)
-        window.rootViewController = LegacyViewController()
-        window.makeKeyAndVisible()
+        NativeBridge.install()
         return true
     }
 
-    func applicationDidBecomeActive(_ application: UIApplication) {
-        (window?.rootViewController as? LegacyViewController)?.refreshShareImports()
+    func applicationWillTerminate(_ application: UIApplication) {
+        LegacyBackgroundKeeper.shared.stop()
     }
 
     nonisolated func userNotificationCenter(
@@ -34,6 +28,72 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         completionHandler([.banner, .list, .sound])
+    }
+}
+
+@MainActor
+final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private static var connected = Set<String>()
+    private static var onScreen = Set<String>()
+    private var viewController: LegacyViewController? { window?.rootViewController as? LegacyViewController }
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        Self.connected.insert(session.persistentIdentifier)
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = LegacyViewController()
+        self.window = window
+        window.makeKeyAndVisible()
+        route(options.urlContexts)
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        Self.onScreen.insert(scene.session.persistentIdentifier)
+        Self.updateKeepAlive()
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        Self.onScreen.insert(scene.session.persistentIdentifier)
+        Self.updateKeepAlive()
+        if let window { NativeBridge.install(window: window) }
+        viewController?.refreshShareImports()
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        Self.onScreen.remove(scene.session.persistentIdentifier)
+        Self.updateKeepAlive()
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        Self.onScreen.remove(scene.session.persistentIdentifier)
+        Self.connected.remove(scene.session.persistentIdentifier)
+        Self.updateKeepAlive()
+        window = nil
+    }
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        route(contexts)
+    }
+
+    private func route(_ contexts: Set<UIOpenURLContext>) {
+        let scheme = Bundle.main.object(forInfoDictionaryKey: "DshURLScheme") as? String
+        if contexts.contains(where: { context in
+            let url = context.url
+            return scheme != nil && url.scheme?.lowercased() == scheme && url.host == "share"
+                && (url.path.isEmpty || url.path == "/") && url.query == nil
+                && url.fragment == nil && url.user == nil && url.password == nil && url.port == nil
+        }) {
+            viewController?.showShareInbox()
+        }
+    }
+
+    private static func updateKeepAlive() {
+        if connected.isEmpty {
+            LegacyBackgroundKeeper.shared.stop()
+        } else {
+            LegacyBackgroundKeeper.shared.setBackgrounded(onScreen.isEmpty)
+        }
     }
 }
 
@@ -69,6 +129,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private var startupTimeout: Task<Void, Never>?
     private var startupError: StartupEvent?
     private var sessionExport: (download: WKDownload, file: URL)?
+    private var showInboxOnAppearance = false
 
     private static let compatibilityJavaScript: String? = {
         guard let url = Bundle.main.url(forResource: "ios15-web-compat", withExtension: "js", subdirectory: "nodejs-project") else { return nil }
@@ -148,6 +209,20 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
 
     func refreshShareImports() {
         if isViewLoaded { shareImport.refresh() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if showInboxOnAppearance { showShareInbox() }
+    }
+
+    func showShareInbox() {
+        guard viewIfLoaded?.window != nil else {
+            showInboxOnAppearance = true
+            return
+        }
+        showInboxOnAppearance = false
+        openShareImport()
     }
 
     @objc private func openShareImport() {

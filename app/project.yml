@@ -536,6 +536,8 @@ targets:
           - caps_weather.m
           - caps_weather_legacy.m
     dependencies:
+      - target: DshIOS15Share
+        embed: true
       - target: DshRoot
       - framework: ../vendor/nodejs-mobile/rooted/NodeMobile.xcframework
         embed: true
@@ -581,6 +583,18 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         DshAppGroup: $(DSH_IOS15_APP_GROUP)
+        DshURLScheme: fishpocket
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wsw.dsh-ios.legacy15
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [fishpocket]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Fish Pocket
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).LegacySceneDelegate
+        UIBackgroundModes: [audio]
         UILaunchScreen: {}
         NSCalendarsUsageDescription: 让智能体按你的要求查看和安排日程。相关内容可能随对话发送给你选择的模型服务商。
         NSCalendarsFullAccessUsageDescription: 让智能体按你的要求查看和安排日程。相关内容可能随对话发送给你选择的模型服务商。
@@ -596,20 +610,22 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+    entitlements:
+      path: DshIOS15/DshIOS15.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(DSH_IOS15_APP_GROUP)"]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15
-        CURRENT_PROJECT_VERSION: "14"
+        CURRENT_PROJECT_VERSION: "15"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        DSH_IOS15_APP_GROUP: ""
+        DSH_IOS15_APP_GROUP: group.com.wsw.dsh-ios.legacy15
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/../vendor/nodejs-mobile/ios/include/node", "$(SRCROOT)/../vendor/libgit2/ios15/ios-arm64/include", "$(SRCROOT)/../native/ios-native", "$(SRCROOT)/../native/root"]
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/DshIOS15/Bridging-Header.h"
         GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "DSH_GIT_LINKED=1", "DSH_IMAGE_LINKED=1", "DSH_IOS_NATIVE_LINKED=1", "DSH_IOS15_LEGACY=1"]
-  # Standalone extension for distributions that provision a shared App Group.
-  # Embed it and set DshAppGroup with the matching entitlement in the host only
-  # when both targets are signed for that group.
+  # Shares drafts with the legacy host through its App Group.
   DshIOS15Share:
     type: app-extension
     platform: iOS
@@ -644,7 +660,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wsw.dsh-ios.legacy15.Share
-        CURRENT_PROJECT_VERSION: "14"
+        CURRENT_PROJECT_VERSION: "15"
         DSH_IOS15_APP_GROUP: group.com.wsw.dsh-ios.legacy15
         TARGETED_DEVICE_FAMILY: "1,2"
         APPLICATION_EXTENSION_API_ONLY: YES

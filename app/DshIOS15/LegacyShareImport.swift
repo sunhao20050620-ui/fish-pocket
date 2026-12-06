@@ -6,6 +6,7 @@ import WebKit
 
 @MainActor
 final class LegacyShareImport: NSObject, ObservableObject, UIDocumentPickerDelegate, QLPreviewControllerDataSource {
+    private static var transferring = Set<String>()
     @Published private(set) var drafts: [LegacyShareInbox.Draft] = []
     @Published var selected: LegacyShareInbox.Draft?
     @Published private(set) var busy = false
@@ -108,7 +109,7 @@ final class LegacyShareImport: NSObject, ObservableObject, UIDocumentPickerDeleg
     }
 
     func remove(_ draft: LegacyShareInbox.Draft) {
-        guard !busy else { return }
+        guard !busy, checkCurrentDraft(draft) else { return }
         LegacyShareInbox.discard(draft.folder)
         showList()
         refresh()
@@ -119,10 +120,16 @@ final class LegacyShareImport: NSObject, ObservableObject, UIDocumentPickerDeleg
             message = "请先打开可编辑的对话，再回来导入。"
             return
         }
+        guard checkCurrentDraft(draft) else { return }
+        Self.transferring.insert(draft.id)
         setBusy(true)
         message = nil
         Task {
-            defer { setBusy(false); refresh() }
+            defer {
+                Self.transferring.remove(draft.id)
+                setBusy(false)
+                refresh()
+            }
             switch await transfer(draft, to: webView, origin: origin) {
             case "ok":
                 LegacyShareInbox.discard(draft.folder)
@@ -141,6 +148,21 @@ final class LegacyShareImport: NSObject, ObservableObject, UIDocumentPickerDeleg
                 message = "对话未接受这次导入。请检查附件格式或大小，或稍后重试。"
             }
         }
+    }
+
+    private func checkCurrentDraft(_ draft: LegacyShareInbox.Draft) -> Bool {
+        guard !Self.transferring.contains(draft.id) else {
+            message = "这个导入正在另一个窗口处理。"
+            return false
+        }
+        refresh()
+        let current = drafts.first { $0.id == draft.id }
+        guard current?.revision == draft.revision else {
+            selected = current
+            message = "另一个窗口已更新这条导入，请检查剩余内容。"
+            return false
+        }
+        return true
     }
 
     private func setBusy(_ value: Bool) {

@@ -40,7 +40,7 @@ struct LegacyNativeCapabilityListSection: View {
             case "nlp": return "在本机识别语言、人名、地名，并按含义排序文字。"
             case "vision": return "在本机识别图片中的文字、二维码和内容。"
             case "files": return "通过系统选择器导入文件或共享文件夹的副本，或保存到你指定的位置。"
-            case "open": return "确认后打开网页、地图、邮件草稿或 App Store 页面。"
+            case "open": return "确认后打开网页、地图、邮件草稿、App Store 页面或运行已有的快捷指令。"
             case "compose": return "由智能体填写邮件和短信，发送由你在系统界面确认。"
             case "weather": return "用指定城市或坐标查询天气和预报。查询会将约一公里精度的坐标发送给 Open-Meteo。"
             default: return operations.joined(separator: " · ")

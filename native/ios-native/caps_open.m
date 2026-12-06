@@ -61,7 +61,8 @@ static void open_url(NSDictionary *args, DshNativeReply reply) {
   NSString *string = args[@"url"];
 #if defined(DSH_IOS15_LEGACY)
   NSString *error = nil;
-  NSURL *url = dsh_legacy_open_url(string, &error);
+  NSString *summary = nil;
+  NSURL *url = dsh_legacy_open_url(string, &summary, &error);
   if (url == nil) { reply(nil, error); return; }
 
   dsh_native_on_main(^{
@@ -79,7 +80,7 @@ static void open_url(NSDictionary *args, DshNativeReply reply) {
 
     confirming = YES;
     // Opening another app always needs this approval, independently of write policies.
-    [bridge confirmChange:url.absoluteString capability:@"open" op:@"url" destructive:NO completion:^(BOOL confirmed) {
+    [bridge confirmChange:(summary ?: url.absoluteString) capability:@"open" op:@"url" destructive:NO completion:^(BOOL confirmed) {
       confirming = NO;
       if (!confirmed) {
         reply(@{@"opened": @NO}, nil);

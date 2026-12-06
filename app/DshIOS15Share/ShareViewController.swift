@@ -35,6 +35,7 @@ private final class ShareExtensionModel: ObservableObject {
 
     private var folder: URL?
     private var loading: Task<Void, Never>?
+    private var dismissed = false
 
     func load(_ items: [NSExtensionItem]) {
         guard let inbox = LegacyShareInbox.shared else { status = .unavailable; return }
@@ -82,7 +83,7 @@ private final class ShareExtensionModel: ObservableObject {
     }
 
     func save() {
-        guard status == .preview, let folder else { return }
+        guard !dismissed, status == .preview || status == .failed, let folder else { return }
         do {
             _ = try LegacyShareInbox.publish(folder: folder, text: text, files: files, omitted: omitted)
             self.folder = nil
@@ -93,6 +94,8 @@ private final class ShareExtensionModel: ObservableObject {
     }
 
     func dismiss() {
+        guard !dismissed else { return }
+        dismissed = true
         loading?.cancel()
         if let folder { LegacyShareInbox.discard(folder) }
         if status == .saved { complete() } else { cancelRequest() }
@@ -172,15 +175,29 @@ private struct ShareExtensionView: View {
                         Label(file.name, systemImage: file.mediaType.hasPrefix("image/") ? "photo" : "doc")
                     }
                     if model.omitted > 0 { Text("有 \(model.omitted) 项无法导入。").foregroundStyle(.secondary) }
-                    Button("保存到 Fish Pocket 的导入列表", action: model.save)
+                    Button("保存到导入列表", action: model.save)
+                        .accessibilityIdentifier("fish-pocket-share-save")
+                    Text("内容会先保存在这台设备上，打开 Fish Pocket 后可放入对话草稿。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 case .saved:
-                    Text("已保存。打开 Fish Pocket，点“导入”即可预览并放入对话。")
+                    Section {
+                        Label("已保存到导入列表", systemImage: "checkmark.circle.fill")
+                            .accessibilityIdentifier("fish-pocket-share-saved")
+                        Text("点“完成”关闭分享窗口，再打开 Fish Pocket。进入要使用的对话后，点顶部的“导入”，选中内容并点“放入当前对话”。")
+                        if model.omitted > 0 {
+                            Text("有 \(model.omitted) 项未保存。")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 case .unavailable:
                     Text("此安装无法使用分享收件箱。可将文件存到“文件”，再在 Fish Pocket 点“导入”。文字和链接可直接复制。")
                 case .empty:
                     Text("没有可导入的分享内容。")
                 case .failed:
-                    Text("无法保存分享内容。可回到原 App 重新分享。")
+                    Text("无法保存分享内容。请检查设备存储空间后重试。")
+                    Button("重试保存", action: model.save)
                 }
             }
             .navigationTitle("Fish Pocket")

@@ -14,6 +14,7 @@ enum LegacyShareInbox {
         fileprivate let manifest: Manifest
 
         var id: String { folder.path }
+        var revision: Date { manifest.createdAt }
         var text: String { manifest.text }
         var files: [Attachment] { manifest.files }
         var omitted: Int { manifest.omitted }

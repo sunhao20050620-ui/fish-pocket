@@ -7,9 +7,11 @@ import Speech
 import SwiftUI
 import UserNotifications
 
+@MainActor
 struct LegacyNativeCapabilitiesView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @ObservedObject private var backgroundKeeper = LegacyBackgroundKeeper.shared
     @State private var clipboardEnabled = DshNativeCapabilityEnabled("clipboard")
     @State private var writePolicies: [String: DshWritePolicy] = [:]
     @State private var permissions: [Permission: Access] = [:]
@@ -19,6 +21,20 @@ struct LegacyNativeCapabilitiesView: View {
     var body: some View {
         NavigationView {
             List {
+                Section {
+                    Toggle("静音音频", isOn: Binding(
+                        get: { backgroundKeeper.enabled }, set: backgroundKeeper.setEnabled
+                    ))
+                    .accessibilityIdentifier("fish-pocket-background-audio")
+                    if backgroundKeeper.audioUnavailable {
+                        Text("上次后台音频中断或未能启动。再次离开 App 时会重试。")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("后台保活")
+                } footer: {
+                    Text("开启后，离开 App 时播放无声音频，让本机引擎继续运行，可能增加耗电。系统仍可能暂停或结束 App。")
+                }
                 Section {
                     ForEach(Permission.allCases) { permission in
                         HStack {
