@@ -32,8 +32,11 @@ final class LegacyShareImport: NSObject, ObservableObject, UIDocumentPickerDeleg
         countChanged(drafts.count)
     }
 
-    func open() {
-        guard let owner, owner.viewIfLoaded?.window != nil, owner.presentedViewController == nil else { return }
+    func open() -> Bool {
+        guard let owner, owner.viewIfLoaded?.window != nil else { return false }
+        if let presented = owner.presentedViewController {
+            return presented === sheet && !presented.isBeingDismissed
+        }
         refresh()
         selected = nil
         message = nil
@@ -41,6 +44,7 @@ final class LegacyShareImport: NSObject, ObservableObject, UIDocumentPickerDeleg
         sheet.modalPresentationStyle = .formSheet
         self.sheet = sheet
         owner.present(sheet, animated: true)
+        return true
     }
 
     func close() {

@@ -58,6 +58,7 @@ final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
         Self.updateKeepAlive()
         if let window { NativeBridge.install(window: window) }
         viewController?.refreshShareImports()
+        viewController?.showPendingShareInbox()
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
@@ -84,7 +85,7 @@ final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
                 && (url.path.isEmpty || url.path == "/") && url.query == nil
                 && url.fragment == nil && url.user == nil && url.password == nil && url.port == nil
         }) {
-            viewController?.showShareInbox()
+            viewController?.requestShareInbox()
         }
     }
 
@@ -129,7 +130,8 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
     private var startupTimeout: Task<Void, Never>?
     private var startupError: StartupEvent?
     private var sessionExport: (download: WKDownload, file: URL)?
-    private var showInboxOnAppearance = false
+    private var hasAppeared = false
+    private var shareInboxRequested = false
 
     private static let compatibilityJavaScript: String? = {
         guard let url = Bundle.main.url(forResource: "ios15-web-compat", withExtension: "js", subdirectory: "nodejs-project") else { return nil }
@@ -213,20 +215,23 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if showInboxOnAppearance { showShareInbox() }
+        hasAppeared = true
+        showPendingShareInbox()
     }
 
-    func showShareInbox() {
-        guard viewIfLoaded?.window != nil else {
-            showInboxOnAppearance = true
-            return
-        }
-        showInboxOnAppearance = false
+    func requestShareInbox() {
+        shareInboxRequested = true
+        showPendingShareInbox()
+    }
+
+    func showPendingShareInbox() {
+        guard shareInboxRequested, hasAppeared,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
         openShareImport()
     }
 
     @objc private func openShareImport() {
-        shareImport.open()
+        if shareImport.open() { shareInboxRequested = false }
     }
 
     private func render(_ phase: LegacyEngine.Phase) {

@@ -76,8 +76,12 @@ def check_app_and_extension(app):
         raise ValueError("Embedded extension is not a system Share extension")
     if "audio" not in host.get("UIBackgroundModes", []):
         raise ValueError("Host is missing the background audio mode")
-    if host.get("UIApplicationSceneManifest", {}).get("UIApplicationSupportsMultipleScenes") is not True:
+    scene_manifest = host.get("UIApplicationSceneManifest", {})
+    if scene_manifest.get("UIApplicationSupportsMultipleScenes") is not True:
         raise ValueError("Host is missing multi-window support")
+    window_scenes = scene_manifest.get("UISceneConfigurations", {}).get("UIWindowSceneSessionRoleApplication", [])
+    if not any(scene.get("UISceneDelegateClassName") == "DshIOS15.LegacySceneDelegate" for scene in window_scenes):
+        raise ValueError("Host is missing the legacy window scene delegate")
     if host.get("DshURLScheme") != "fishpocket" or not any(
         "fishpocket" in entry.get("CFBundleURLSchemes", []) for entry in host.get("CFBundleURLTypes", [])
     ):
