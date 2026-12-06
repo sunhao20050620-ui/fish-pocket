@@ -48,6 +48,9 @@ jobs:
       - name: Test the iOS 15 attachment handoff
         run: node --test scripts/test-ios15-share.mjs
 
+      - name: Check browser script syntax
+        run: node --check app/DshIOS/Browser/PageControllerLegacy.js
+
       - name: Test supported outbound links and folder copying
         run: |
           xcrun clang -fobjc-arc -framework Foundation scripts/test-ios15-open.m -o "$RUNNER_TEMP/fish-pocket-ios15-open-test"

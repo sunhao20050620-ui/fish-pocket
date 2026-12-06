@@ -1,10 +1,7 @@
 // How the browser capability reaches the session's browser, which lives in Swift.
 //
-// The browser is the workbench's: one WKWebView per conversation, owned by the
-// app's SwiftUI side, the same page the user sees under Workbench → Browser.
-// Nothing about it is reachable from Objective-C without dragging SwiftUI's
-// observation model in, so — like AlarmKit and WeatherKit — the work happens in
-// Swift and this file is the seam.
+// The app owns the WKWebView for each conversation and shows it in its browser.
+// The provider exposes that Swift implementation to the native dispatcher.
 //
 // Unlike the other capabilities, the browser's operations are listed by the app
 // (`catalog`), not by the dispatcher's table: the operations, their arguments and
@@ -43,7 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
-/// Registered once by the app at launch, next to the weather provider.
+/// Registered once by the app at launch.
 void DshBrowserSetProvider(id<DshBrowserProviding> _Nullable provider);
 
 /// The registered provider's catalog, or an empty one when there is none yet.

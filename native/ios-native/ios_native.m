@@ -14,17 +14,14 @@
 // thread hop there themselves (dsh_native_on_main) and reply later, so every
 // call settles through the same threadsafe-function path.
 #import "dsh_ios_native.h"
+#import "DshBrowserBridge.h"
 #import "DshNativeCapabilities.h"
 #import "DshNativeAudit.h"
 #import "DshWeatherBridge.h"
 #import "eventkit_shared.h"
 #if !defined(DSH_IOS15_LEGACY)
-// alarm, weather, browser, call and deskpet are the capabilities implemented in Swift (AlarmKit
-// and WeatherKit have no ObjC surface; the browser, the voice call and the desk pets are the
-// app's), so their declarations live with their bridges, not in the shared header the other
-// capabilities use.
+// The alarm, voice call and desk pets are implemented in Swift in the modern app.
 #import "DshAlarmBridge.h"
-#import "DshBrowserBridge.h"
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
 #endif
@@ -152,14 +149,10 @@ static const dsh_capability CAPABILITIES[] = {
   // the user's position — "weather here" is `location` first, then this — so
   // there is no separate system location permission to grant.
   {"weather",  dsh_native_weather,  {"current", "hourly", "daily", NULL}, NULL, {NULL}, false},
-#if !defined(DSH_IOS15_LEGACY)
-  // The conversation's own browser (Workbench → Browser): open a page, read it,
-  // click and type, look at it, and the rest of what a browser can do. It
-  // reaches nothing of the user's own: the browser keeps its sign-ins in a store
-  // of its own, apart from Safari and from the engine's web view — so no
-  // permission and no write policy. Swift behind DshBrowserBridge.h, which also
-  // lists the operations (`catalog`): a new one is added there and nowhere else.
+  // Each app registers its conversation browser and supplies the operations
+  // and their argument schemas through DshBrowserBridge.h.
   {"browser",  dsh_native_browser, {NULL}, NULL, {NULL}, false, DshBrowserCatalog},
+#if !defined(DSH_IOS15_LEGACY)
   // Hang up the voice call once her goodbye has been heard (the `end-call`
   // command). This app's own call, nothing of the user's. Swift behind DshCallBridge.h.
   {"call",     dsh_native_call,    {"end", NULL}, NULL, {NULL}, false},

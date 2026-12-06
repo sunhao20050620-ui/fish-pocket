@@ -74,7 +74,7 @@ verify_device_bridge() {
   cat > "$inbox/device-smoke.tmp" <<'NODE'
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { capabilities, invoke } from '/opt/dsh/nodejs-project/plugins/ios-native/binding.mjs';
+import { capabilities, describe, invoke } from '/opt/dsh/nodejs-project/plugins/ios-native/binding.mjs';
 import { COMMANDS, shell } from '/opt/dsh/nodejs-project/runtime/shell.mjs';
 
 async function verifyLocalTools() {
@@ -134,6 +134,7 @@ export default async function verifyDeviceBridge() {
   const catalog = capabilities();
   assert.ok(catalog, 'The worker could not load dsh_ios_native');
   assert.ok(COMMANDS.has('device'), 'The shell did not register the device command');
+  assert.ok(COMMANDS.has('browser'), 'The shell did not register the browser command');
   const required = {
     device: 'info', calendar: 'list', reminders: 'list', photos: 'list',
     location: 'current', contacts: 'search', clipboard: 'get',
@@ -144,6 +145,7 @@ export default async function verifyDeviceBridge() {
   const restored = {
     files: ['pick', 'pick-folder', 'export'],
     open: ['url'],
+    browser: ['open', 'read', 'click', 'type', 'scroll', 'screenshot'],
     compose: ['mail', 'message'],
     transcribe: ['file', 'languages'],
     music: ['search', 'playlists', 'now', 'play', 'pause', 'next', 'previous'],
@@ -154,6 +156,7 @@ export default async function verifyDeviceBridge() {
       assert.ok(catalog[capability]?.includes(operation), `Missing ${capability}.${operation}`);
     }
   }
+  assert.deepEqual(describe('browser').actions.map(action => action.name), catalog.browser);
 
   const speech = await invoke('transcribe', 'languages');
   assert.ok(Array.isArray(speech.languages));
@@ -164,6 +167,7 @@ export default async function verifyDeviceBridge() {
   await assert.rejects(invoke('files', 'pick-folder', { path: '/home/dsh' }), /no (flags|arguments|parameters)/i);
   await assert.rejects(invoke('open', 'url', { url: 'file:///unavailable' }), /opens only/i);
   await assert.rejects(invoke('open', 'url', { url: 'https://example.org/a b' }), /without spaces/i);
+  await assert.rejects(invoke('browser', 'open', { session: 'sim-smoke', url: 'file:///fixture' }), /https?/i);
   await assert.rejects(invoke('files', 'export', { paths: [] }), /export needs 'paths'/i);
   await assert.rejects(invoke('compose', 'mail'), /mail needs at least one/i);
   await assert.rejects(invoke('compose', 'message'), /message needs at least one/i);

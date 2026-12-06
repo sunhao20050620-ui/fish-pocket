@@ -15,6 +15,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         NativeBridge.install()
+        LegacyBrowserAgent.install()
         return true
     }
 
@@ -56,7 +57,10 @@ final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) {
         Self.onScreen.insert(scene.session.persistentIdentifier)
         Self.updateKeepAlive()
-        if let window { NativeBridge.install(window: window) }
+        if let window {
+            NativeBridge.install(window: window)
+            LegacyBrowserAgent.shared.use(window: window)
+        }
         viewController?.refreshShareImports()
         viewController?.showPendingShareInbox()
     }
@@ -67,6 +71,7 @@ final class LegacySceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        if let window { LegacyBrowserAgent.shared.disconnect(window: window) }
         Self.onScreen.remove(scene.session.persistentIdentifier)
         Self.connected.remove(scene.session.persistentIdentifier)
         Self.updateKeepAlive()
@@ -158,6 +163,12 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         nativeSettings.accessibilityIdentifier = "fish-pocket-native-settings"
         nativeSettings.addTarget(self, action: #selector(openNativeSettings), for: .touchUpInside)
 
+        let browserButton = UIButton(type: .system)
+        browserButton.configuration = .plain()
+        browserButton.configuration?.title = "浏览器"
+        browserButton.accessibilityIdentifier = "fish-pocket-browser"
+        browserButton.addTarget(self, action: #selector(openBrowser), for: .touchUpInside)
+
         shareButton.configuration = .plain()
         shareButton.accessibilityIdentifier = "fish-pocket-import"
         shareButton.addTarget(self, action: #selector(openShareImport), for: .touchUpInside)
@@ -166,7 +177,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         }
         refreshShareImports()
 
-        let toolbar = UIStackView(arrangedSubviews: [shareButton, nativeSettings])
+        let toolbar = UIStackView(arrangedSubviews: [browserButton, shareButton, nativeSettings])
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(toolbar)
 
@@ -189,6 +200,7 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
         let webArea = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             toolbar.topAnchor.constraint(equalTo: webArea.topAnchor),
+            toolbar.leadingAnchor.constraint(greaterThanOrEqualTo: webArea.leadingAnchor, constant: 8),
             toolbar.trailingAnchor.constraint(equalTo: webArea.trailingAnchor, constant: -8),
             toolbar.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             webView.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
@@ -232,6 +244,11 @@ private final class LegacyViewController: UIViewController, WKNavigationDelegate
 
     @objc private func openShareImport() {
         if shareImport.open() { shareInboxRequested = false }
+    }
+
+    @objc private func openBrowser() {
+        guard presentedViewController == nil else { return }
+        LegacyBrowserAgent.shared.showBrowser(from: self)
     }
 
     private func render(_ phase: LegacyEngine.Phase) {

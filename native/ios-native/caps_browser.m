@@ -1,15 +1,9 @@
 // browser: read and drive the web page open in this conversation's browser.
 //
-// The browser is the one under Workbench → Browser, so whatever the agent does
-// there the user can watch and take over. Pages are read with page-agent's page
-// controller (app/DshIOS/Browser/PageController.js), which numbers the parts of a
-// page that can be clicked or typed into; `click`, `type` and `select` take
-// those numbers.
+// The app shows the browser so the user can watch and take over. The page
+// controller numbers elements that actions such as `click` and `type` can use.
 //
-// No permission and no write policy: nothing here touches the user's data. The
-// browser keeps its own cookies and storage, across launches, apart from
-// Safari's and from the engine's web view: it is signed in to what someone
-// signed in to in this browser, and to nothing else.
+// The browser provider handles user confirmation, control, and website storage.
 //
 // An operation that shows something answers with the picture as base64 JPEG;
 // the engine puts it in its attachment store, which is how an image reaches the

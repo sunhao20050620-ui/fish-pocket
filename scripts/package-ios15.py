@@ -133,6 +133,7 @@ def package(app, ipa):
         "Frameworks/FFmpeg.framework/FFmpeg",
         "python/lib/python3.15/os.py",
         "LegacyShareComposer.js",
+        "PageControllerLegacy.js",
         "nodejs-project/main.mjs",
         "nodejs-project/ios15-web-compat.js",
     ):

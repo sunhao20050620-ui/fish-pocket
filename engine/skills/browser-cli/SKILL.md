@@ -3,9 +3,20 @@ name: browser-cli
 description: Use the workbench browser for interactive sites, logins, forms, tabs, screenshots, downloads and PDFs, and to look at a site or Mini App you are building. Load this skill before running the `browser` command.
 ---
 
-`browser` is a shell command (run it through `bash`) that drives this conversation's own browser: real WebKit pages, the ones the user sees under Workbench → Browser. JavaScript runs, so use it where `curl` and `web_fetch` fall short: pages that render with scripts, logins, forms, anything that takes several clicks, and a site you are building (start its server, then `browser open localhost:<port>`). For public page text, `web_fetch` is enough.
+`browser` is a shell command (run it through `bash`) that drives this conversation's own WebKit browser. Use it for pages that render with scripts, logins, forms, and sites that take several clicks. For public page text, `web_fetch` is enough.
 
-`browser --help` lists the actions; `browser help ACTION` gives an action's arguments. Required arguments go in order, the rest as `--name value`. Arrays and objects are quoted JSON: `browser upload 3 '["report.pdf"]'`.
+`browser --help` lists this installation's actions. `browser help ACTION` gives the arguments. Required arguments go in order, with the rest as `--name value`. Arrays and objects use quoted JSON.
+
+## iOS 15
+
+- `browser open https://example.org` requests permission to open the URL. The user taps 「打开」 before the browser starts loading. If the user declines or the request times out, stop and report the result.
+- `browser read` shows page text and numbered elements. Use the latest numbers with `browser click 3` or `browser type 5 'search text'`. Use `browser scroll --direction down` to view more of the page.
+- `browser screenshot` captures the visible part of the page for a model that supports image input. Use `read` for text.
+- The user can open the browser from 「浏览器」 in the top toolbar. Let the user take over for logins or sensitive input. Wait until they give control back before reading or acting again. A sign-in lasts while that conversation's browser stays in memory.
+
+## Workbench → Browser
+
+Use the following actions when they appear in `browser --help`. To preview a site you are building, start its server and run `browser open localhost:<port>`. An array argument such as a file list looks like `browser upload 3 '["report.pdf"]'`.
 
 - `browser open URL`, `browser read` and every action return the page as text, with each element you can act on numbered like `[3]`. Use the latest numbers: `browser click 4`, `browser type 7 'some text'`, `browser select 2 'an option'`. Numbers change whenever the page does.
 - `browser screenshot` shows the visible part as an image (`--full-page true` for all of it): for layout, pictures and charts, not to read text. It needs a model that takes images; otherwise use `--out page.jpg` to save it, or `evaluate` to measure what you need.

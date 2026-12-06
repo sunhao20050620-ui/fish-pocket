@@ -17,6 +17,7 @@ func legacyNativeCapabilityTitle(_ id: String) -> String {
     case "compose": return "邮件和短信撰写"
     case "files": return "文件选择与导出"
     case "open": return "打开链接"
+    case "browser": return "浏览器"
     case "music": return "音乐"
     case "weather": return "天气"
     default: return id
@@ -41,6 +42,7 @@ struct LegacyNativeCapabilityListSection: View {
             case "vision": return "在本机识别图片中的文字、二维码和内容。"
             case "files": return "通过系统选择器导入文件或共享文件夹的副本，或保存到你指定的位置。"
             case "open": return "确认后打开网页、地图、邮件草稿、App Store 页面或运行已有的快捷指令。"
+            case "browser": return "由你确认打开网页，可查看智能体的页面并接管。"
             case "compose": return "由智能体填写邮件和短信，发送由你在系统界面确认。"
             case "weather": return "用指定城市或坐标查询天气和预报。查询会将约一公里精度的坐标发送给 Open-Meteo。"
             default: return operations.joined(separator: " · ")

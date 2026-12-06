@@ -34,6 +34,8 @@ AEC3 也是例外：`scripts/vendor-aec3.sh` 从这两个官方发布包（脚�
 
 page-agent 也是例外：`scripts/build-page-controller.sh` 把它的 page controller、遮罩层（自动操作时罩在页面上的光效和指针）、状态面板，连同遮罩层依赖的 ai-motion 和本仓库的一小段包装打成一个脚本，提交在 `app/DshIOS/Browser/PageController.js`，文件开头保留了 page-agent 和 ai-motion 的 MIT 许可证全文。没有改动它们的源码，只是在页面上加了一条样式，让遮罩层不挡用户的点按，用户随时可以接手。它的页面结构提取移植自 [browser-use](https://github.com/browser-use/browser-use)（MIT）。
 
+`scripts/build-page-controller.sh --legacy` 用同一版本的 page-agent 构建 `PageControllerLegacy.js`，供 iOS 15 使用。该构建过滤网页中的凭据输入控件，并在接管后取消尚未执行的网页操作。生成文件同样附有许可证。
+
 React 和 Sucrase 同样不走 npm 包：`scripts/build-mini-app-runtime.sh` 把它们打成几个脚本，提交在 `app/DshIOS/MiniApps/Runtime`，每个文件开头保留了所含各包的许可证全文。没有改动它们的源码。
 
 CPython 的完整许可证及其捆绑组件（OpenSSL、SQLite、libffi、zlib、bzip2、xz、zstd、expat、mpdecimal 等）的许可证见 [Python 文档的许可证页](https://docs.python.org/3.15/license.html)；标准库里的 `LICENSE.txt` 随 App 一起分发。

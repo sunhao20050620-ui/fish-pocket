@@ -5,8 +5,8 @@
 # scripts/page-controller/entry.js; build.mjs says what is left out and why.
 #
 # The output is committed, so neither a local build nor Xcode Cloud runs this.
-# Run it after changing entry.js or build.mjs, or to move to a newer page-agent:
-# change `version` and `commit` together, rebuild, and try it in the simulator.
+# Run it after changing entry.js or build.mjs. Pass --legacy to build the
+# iOS 15 resource. When upgrading page-agent, rebuild and test both resources.
 set -euo pipefail
 version="v1.12.4"
 commit="9eb6b6646500264d9034dd466a4270cb9fc1ef1e"
@@ -15,6 +15,9 @@ esbuild="0.25.10"
 aimotion="0.4.8"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/app/DshIOS/Browser/PageController.js"
+if [[ "${1:-}" == "--legacy" ]]; then
+  out="$root/app/DshIOS/Browser/PageControllerLegacy.js"
+fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -29,5 +32,5 @@ fi
 npm install --silent --no-audit --no-fund --ignore-scripts --prefix "$work/tools" "esbuild@$esbuild" "ai-motion@$aimotion" >/dev/null
 mkdir -p "$(dirname "$out")"
 node "$root/scripts/page-controller/build.mjs" "$work/tools/node_modules/esbuild/lib/main.js" \
-  "$work/page-agent/packages" "$work/tools/node_modules" "$out"
+  "$work/page-agent/packages" "$work/tools/node_modules" "$out" "$@"
 echo "page-controller: $out ($(wc -c < "$out" | tr -d ' ') bytes, page-agent $version)"
